@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import erl.bilico.data.model.DynamicImage
+import erl.bilico.data.model.ImSharedVideoCard
 import erl.bilico.data.model.ImMessageUi
 import erl.bilico.data.util.Formatters
 import erl.bilico.di.AppContainer
@@ -292,6 +295,12 @@ fun ChatScreen(
                             message = msg,
                             talkerFace = talkerFace,
                             onAvatarClick = { nav.push(Route.Space(talkerId)) },
+                            onSharedVideoClick = {
+                                val sharedVideo = msg.sharedVideo
+                                if (sharedVideo != null && sharedVideo.bvid.isNotBlank()) {
+                                    nav.push(Route.Video(bvid = sharedVideo.bvid, cover = sharedVideo.coverUrl))
+                                }
+                            },
                             onImageClick = {
                                 if (msg.imageUrl.isNotBlank()) {
                                     viewerImage = DynamicImage(
@@ -377,6 +386,7 @@ private fun ChatBubbleRow(
     message: ImMessageUi,
     talkerFace: String,
     onAvatarClick: () -> Unit,
+    onSharedVideoClick: () -> Unit,
     onImageClick: () -> Unit,
 ) {
     val isMe = message.isMe
@@ -433,6 +443,12 @@ private fun ChatBubbleRow(
                         contentScale = ContentScale.Crop,
                     )
                 }
+            } else if (message.sharedVideo != null) {
+                SharedVideoBubble(
+                    card = message.sharedVideo,
+                    bubbleShape = bubbleShape,
+                    onClick = onSharedVideoClick,
+                )
             } else {
                 // 气泡主体
                 Box(
@@ -464,6 +480,50 @@ private fun ChatBubbleRow(
                 fontSize = 10.sp,
                 color = scheme.onSurfaceSecondary,
                 modifier = Modifier.padding(top = 4.dp, start = if (!isMe) 44.dp else 0.dp, end = if (isMe) 8.dp else 0.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SharedVideoBubble(
+    card: ImSharedVideoCard,
+    bubbleShape: Shape,
+    onClick: () -> Unit,
+) {
+    val scheme = COUITheme.colorScheme
+    Row(
+        modifier = Modifier
+            .widthIn(max = 260.dp)
+            .clip(bubbleShape)
+            .background(scheme.surfaceContainer)
+            .clickable(enabled = card.bvid.isNotBlank(), onClick = onClick)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = card.coverUrl,
+            contentDescription = "分享视频封面",
+            modifier = Modifier
+                .size(width = 92.dp, height = 64.dp)
+                .clip(SquircleShape(8.dp)),
+            contentScale = ContentScale.Crop,
+        )
+        Column(modifier = Modifier.padding(start = 10.dp).weight(1f)) {
+            Text(
+                text = "视频分享",
+                fontSize = 11.sp,
+                color = scheme.onSurfaceSecondary,
+                maxLines = 1,
+            )
+            Text(
+                text = card.title,
+                modifier = Modifier.padding(top = 3.dp),
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                color = scheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

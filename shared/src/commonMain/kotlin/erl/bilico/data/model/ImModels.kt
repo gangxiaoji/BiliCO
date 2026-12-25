@@ -148,6 +148,7 @@ data class ImMessageUi(
     val imageWidth: Int = 0,
     val imageHeight: Int = 0,
     val emotes: Map<String, EmoteImage> = emptyMap(),
+    val sharedVideo: ImSharedVideoCard? = null,
 )
 
 /** 一页聊天记录：消息本体、是否还有更早的，以及已读回执要用的最新序号。 */
@@ -163,8 +164,15 @@ data class ImParsedImage(
     val height: Int = 0,
 )
 
+data class ImSharedVideoCard(
+    val title: String,
+    val coverUrl: String,
+    val bvid: String = "",
+)
+
 object ImContentParser {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val bvidPattern = Regex("BV[0-9A-Za-z]{10}")
 
     fun parseImage(content: String, msgType: Int): ImParsedImage? {
         if (content.isBlank() || (msgType != 2 && msgType != 6)) return null
@@ -183,6 +191,34 @@ object ImContentParser {
         }.getOrNull()
     }
 
+    fun parseSharedVideo(content: String): ImSharedVideoCard? {
+        if (content.isBlank()) return null
+        return runCatching {
+            val obj = json.parseToJsonElement(content).jsonObject
+            val title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+            val rawCover = obj["cover"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+            val rawBvid = obj["bvid"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+            val videoUrl = listOf("jump_url", "url", "link", "share_url")
+                .asSequence()
+                .mapNotNull { key -> obj[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotBlank) }
+                .firstOrNull()
+                .orEmpty()
+            val bvid = bvidPattern.find(rawBvid)?.value
+                ?: bvidPattern.find(videoUrl)?.value
+                ?: ""
+            val hasVideoMarker = "times" in obj || bvid.isNotBlank() || videoUrl.isNotBlank()
+            if (title.isBlank() || rawCover.isBlank() || !hasVideoMarker) return@runCatching null
+
+            val coverUrl = when {
+                rawCover.startsWith("//") -> "https:$rawCover"
+                rawCover.startsWith("http://") -> "https://${rawCover.removePrefix("http://")}"
+                else -> rawCover
+            }
+            if (!coverUrl.startsWith("https://") && !coverUrl.startsWith("http://")) return@runCatching null
+            ImSharedVideoCard(title = title, coverUrl = coverUrl, bvid = bvid)
+        }.getOrNull()
+    }
+
     /**
      * 把私信 content 转成可读文本。
      *
@@ -191,6 +227,9 @@ object ImContentParser {
      */
     fun parse(content: String, msgType: Int, preview: Boolean = false): String {
         if (content.isBlank()) return ""
+        parseSharedVideo(content)?.let { card ->
+            return if (preview) "视频分享：${card.title}" else card.title
+        }
         return runCatching {
             when (msgType) {
                 1 -> {

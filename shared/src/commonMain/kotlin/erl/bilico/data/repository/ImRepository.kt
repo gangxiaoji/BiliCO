@@ -120,9 +120,12 @@ class ImRepository(
                 }.toMap()
 
                 val list = data.messages.map { msg ->
+                    val sharedVideo = ImContentParser.parseSharedVideo(msg.content)
                     val parsedImage = ImContentParser.parseImage(msg.content, msg.msgType)
                     val parsedText = if (parsedImage != null) {
                         if (msg.msgType == 6) "[表情]" else "[图片]"
+                    } else if (sharedVideo != null) {
+                        sharedVideo.title
                     } else {
                         ImContentParser.parse(msg.content, msg.msgType)
                     }
@@ -142,6 +145,7 @@ class ImRepository(
                         imageWidth = parsedImage?.width ?: 0,
                         imageHeight = parsedImage?.height ?: 0,
                         emotes = msgEmotes,
+                        sharedVideo = sharedVideo,
                     )
                 }.sortedBy { it.timestamp } // 按时间正序排列以便对话流展示
 
