@@ -15,7 +15,7 @@ Kotlin · Jetpack Compose · COUI
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)](LICENSE)
 [![Telegram](https://img.shields.io/badge/Telegram-Group-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/coui_unofficial)
 
-[功能一览](#-功能一览) · [下载体验](#-下载体验) · [交流与反馈](#-交流与反馈) · [本地构建](#-本地构建) · [致谢](#-致谢)
+[功能一览](#-功能一览) · [下载体验](#-下载体验) · [交流与反馈](#-交流与反馈) · [致谢](#-致谢)
 
 </div>
 
@@ -24,6 +24,8 @@ Kotlin · Jetpack Compose · COUI
 **BiliCO**（Android 包名 `erl.bilico.gangxiaoji`）是基于 Jetpack Compose 与 [COUI 17](https://github.com/Costben/coui17) 构建的哔哩哔哩第三方客户端。本 fork 的 Android 包名与签名均独立于上游，可与上游版本并存安装；应用内更新指向本仓库 Releases。面向 **Android 8.0（API 26）+** 设备，追求轻量、低延迟响应与顺滑自然的原生级动效体验。
 
 **维护范围：** `gangxiaoji/BiliCO` 是 Android-only fork，仅维护 Android 客户端；不维护、不测试、不构建或发布 iOS 版本。
+
+**Android 验证与构建：** 仅通过本仓库 GitHub Actions 执行。
 
 ## ✨ 功能一览
 
@@ -44,33 +46,6 @@ Kotlin · Jetpack Compose · COUI
 ## 💬 交流与反馈
 
 使用问题、功能建议与版本讨论都可以到 Telegram 讨论群：**https://t.me/coui_unofficial**
-
-## 🛠️ 本地构建
-
-### 环境要求
-
-- **JDK 21**
-- **Android SDK**（项目配置为 `compileSdk 37` / `targetSdk 37` / `minSdk 26`）
-- **COUI 17 本地构件**：界面组件库 `io.github.costben.coui17:*:1.2.0-SNAPSHOT` 从仓库上级目录读取，按 `../coui/build/repository/local` 顺序解析，需先拉取并构建 [Costben/coui17](https://github.com/Costben/coui17)
-
-### 编译 APK
-
-```bash
-./gradlew assembleRelease
-```
-
-构建产物输出在：
-
-```text
-app/build/outputs/apk/release/app-release.apk
-```
-
-<details>
-<summary>关于 Release 签名</summary>
-
-未在根目录放置 `keystore.properties` 时，Release 构建会自动回退为 debug 签名，克隆源码后可直接打包调试。如需使用正式密钥签名，在根目录提供 `keystore.properties` 与对应 `.jks` 文件即可（均已加入 `.gitignore`）。
-
-</details>
 
 ## 📁 项目结构
 

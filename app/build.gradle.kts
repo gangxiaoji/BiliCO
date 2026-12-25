@@ -6,7 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-/** 签名材料只在本机存在；缺失时退回 debug 签名，保证没有密钥的机器也能构建。 */
+/** Release 签名材料不入库；Pull Request 验证未配置 Release 密钥时回退到 debug 签名。 */
 val keystoreProperties = Properties().apply {
     val file = rootProject.file("keystore.properties")
     if (file.exists()) file.inputStream().use { load(it) }
@@ -55,13 +55,6 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             isMinifyEnabled = false
-        }
-        /** 迭代验证用：同 applicationId、同签名，直接覆盖已装 release 包，但跳过 R8 / 资源压缩，编译快得多。 */
-        create("fastRelease") {
-            initWith(getByName("release"))
-            isMinifyEnabled = false
-            isShrinkResources = false
-            matchingFallbacks += listOf("release")
         }
     }
 
