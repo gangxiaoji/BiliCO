@@ -277,13 +277,16 @@ fun DynamicScreen(
                     }
                     // 每个筛选一份自己的列表：滑到对面那页时内容已经加载好，不会先空一下再重新拉。
                     val viewModel: DynamicViewModel = viewModel(
-                        key = "dynamic-${type.name}-${selectedAuthorMid ?: "all"}",
+                        key = "dynamic-${type.name}-$currentMid",
                     ) {
                         DynamicViewModel(container.dynamic, container.session, type, selectedAuthorMid)
                     }
                     val state by viewModel.state.collectAsStateWithLifecycle()
                     val blocks by container.blocks.snapshot.collectAsStateWithLifecycle()
                     LaunchedEffect(loggedIn) { viewModel.onLoginStateChanged(loggedIn) }
+                    LaunchedEffect(viewModel, selectedAuthorMid) {
+                        viewModel.setAuthorFilter(selectedAuthorMid)
+                    }
 
                     DynamicContent(
                         container = container,
@@ -450,7 +453,8 @@ private fun DynamicContent(
     }
     var shownAuthorMid by remember { mutableStateOf(selectedAuthorMid) }
     var authorSwitchPending by remember { mutableStateOf(false) }
-    val switchingAuthor = selectedAuthorMid != shownAuthorMid || authorSwitchPending
+    val switchingAuthor = selectedAuthorMid != state.authorMid ||
+        selectedAuthorMid != shownAuthorMid || authorSwitchPending
     val showSkeleton = !switchingAuthor && state.isInitialLoading && shown.items.isEmpty()
     val listAlpha = remember { Animatable(1f) }
 
@@ -487,14 +491,16 @@ private fun DynamicContent(
             }
     }
 
-    LaunchedEffect(state.items, state.refreshSerial, state.error, selectedAuthorMid) {
+    LaunchedEffect(state.items, state.refreshSerial, state.error, state.authorMid, selectedAuthorMid) {
         if (shownAuthorMid != selectedAuthorMid) {
             shownAuthorMid = selectedAuthorMid
             authorSwitchPending = true
         }
         val next = ShownDynamic(state.items, state.refreshInsertedCount, state.refreshSerial)
         if (authorSwitchPending) {
-            if (state.refreshSerial == 0 && state.error == null) return@LaunchedEffect
+            if (state.authorMid != selectedAuthorMid || (state.refreshSerial == 0 && state.error == null)) {
+                return@LaunchedEffect
+            }
             authorSwitchPending = false
             shown = next
             listAlpha.snapTo(1f)

@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 data class DynamicUiState(
     val items: List<DynamicItemUi> = emptyList(),
     val filter: DynamicFeedType = DynamicFeedType.ALL,
+    val authorMid: Long? = null,
     val isInitialLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
@@ -32,10 +33,10 @@ class DynamicViewModel(
     private val repository: DynamicRepository,
     private val session: SessionRepository,
     filter: DynamicFeedType = DynamicFeedType.ALL,
-    private val authorMid: Long? = null,
+    private var authorMid: Long? = null,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(DynamicUiState(filter = filter))
+    private val _state = MutableStateFlow(DynamicUiState(filter = filter, authorMid = authorMid))
     val state: StateFlow<DynamicUiState> = _state.asStateFlow()
 
     private var offset = ""
@@ -133,6 +134,35 @@ class DynamicViewModel(
         load(firstPage = true)
     }
 
+    /** 切换关注 UP 时只重载当前 feed；ViewModel 与其承载的头像条/滚动状态保持不变。 */
+    fun setAuthorFilter(authorMid: Long?) {
+        if (this.authorMid == authorMid) return
+        this.authorMid = authorMid
+        generation++
+        enricher.reset()
+        inFlight = false
+        offset = ""
+        baseline = ""
+        _state.update {
+            it.copy(
+                authorMid = authorMid,
+                items = emptyList(),
+                isInitialLoading = true,
+                isRefreshing = false,
+                isLoadingMore = false,
+                isEnd = false,
+                error = null,
+                refreshInsertedCount = 0,
+                refreshSerial = 0,
+            )
+        }
+        if (session.isLoggedIn()) {
+            load(firstPage = true)
+        } else {
+            _state.update { it.copy(isInitialLoading = false) }
+        }
+    }
+
     /** 首次进入或刚登录：整页显示加载中，不走下拉刷新。 */
     private fun initialLoad() {
         _state.update { it.copy(isInitialLoading = true, isRefreshing = false, error = null) }
@@ -174,10 +204,11 @@ class DynamicViewModel(
         val startedAt = currentTimeMillis()
         val requestGeneration = generation
         val requestType = _state.value.filter
+        val requestAuthorMid = authorMid
         val requestOffset = if (firstPage) "" else offset
         val requestBaseline = if (firstPage) "" else baseline
         viewModelScope.launch {
-            val result = authorMid
+            val result = requestAuthorMid
                 ?.let { repository.spaceFeed(it, requestOffset) }
                 ?: repository.feed(requestType, requestOffset, requestBaseline)
             if (firstPage && requestGeneration == generation && _state.value.isRefreshing) {
@@ -266,7 +297,7 @@ class DynamicViewModel(
                         )
                     }
                 }
-            inFlight = false
+            if (requestGeneration == generation) inFlight = false
         }
     }
 
