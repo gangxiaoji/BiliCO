@@ -49,6 +49,28 @@ class ImContentParserTest {
     }
 
     @Test
+    fun usesAidFromStandardShareIdWhenBvidIsMissing() {
+        val payload = """{"source":5,"id":246551172,"thumb":"http://i0.hdslb.com/cover.jpg","title":"无 BV 号视频"}"""
+
+        val card = ImContentParser.parseSharedVideo(payload)
+
+        assertNotNull(card)
+        assertEquals("", card.bvid)
+        assertEquals(246551172L, card.aid)
+        assertEquals("av246551172", card.openTarget)
+    }
+
+    @Test
+    fun usesShareUrlWhenBvidAndAidAreMissing() {
+        val payload = """{"source":5,"title":"链接视频","thumb":"http://i0.hdslb.com/cover.jpg","url":"https://www.bilibili.com/video/av246551172/"}"""
+
+        val card = ImContentParser.parseSharedVideo(payload)
+
+        assertNotNull(card)
+        assertEquals("https://www.bilibili.com/video/av246551172/", card.openTarget)
+    }
+
+    @Test
     fun unwrapsNestedJsonStringWithStandardThumbField() {
         val payload = """{"content":"{\"source\":5,\"title\":\"吃烧烤\",\"thumb\":\"http://i0.hdslb.com/cover.jpg\",\"bvid\":\"BV1abC123456\"}"}"""
 
