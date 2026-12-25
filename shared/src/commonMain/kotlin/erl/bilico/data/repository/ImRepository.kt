@@ -120,7 +120,7 @@ class ImRepository(
                 }.toMap()
 
                 val list = data.messages.map { msg ->
-                    val sharedVideo = ImContentParser.parseSharedVideo(msg.content, msg.msgType)
+                    val sharedVideo = ImContentParser.parseSharedVideo(msg.content)
                     val parsedImage = ImContentParser.parseImage(msg.content, msg.msgType)
                     val parsedText = if (parsedImage != null) {
                         if (msg.msgType == 6) "[表情]" else "[图片]"

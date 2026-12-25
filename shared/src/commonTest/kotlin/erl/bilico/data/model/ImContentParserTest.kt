@@ -7,6 +7,7 @@ import kotlin.test.assertNull
 
 class ImContentParserTest {
     private val videoPayload = """{"title":"吃烧烤","times":152,"cover":"http://i0.hdslb.com/bfs/archive/cover.jpg","bvid":"BV1abC123456"}"""
+    private val standardVideoSharePayload = """{"author":"作者","headline":"","id":246551172,"source":5,"thumb":"http://i0.hdslb.com/bfs/archive/cover.jpg","title":"分享视频","bvid":"BV16v411e7CW"}"""
 
     @Test
     fun parsesVideoShareCardAndUpgradesCoverToHttps() {
@@ -37,27 +38,33 @@ class ImContentParserTest {
     }
 
     @Test
-    fun parsesTypeSevenVideoCardWhenChatPayloadOmitsMarkerFields() {
-        val payload = """{"title":"吃烧烤","cover":"http://i0.hdslb.com/cover.jpg"}"""
-
-        val card = ImContentParser.parseSharedVideo(payload, msgType = 7)
+    fun parsesStandardVideoShareUsingThumbAndSourceFields() {
+        val card = ImContentParser.parseSharedVideo(standardVideoSharePayload)
 
         assertNotNull(card)
-        assertEquals("吃烧烤", card.title)
-        assertEquals("https://i0.hdslb.com/cover.jpg", card.coverUrl)
-        assertNull(ImContentParser.parseSharedVideo(payload))
-        assertEquals("视频分享：吃烧烤", ImContentParser.parse(payload, msgType = 7, preview = true))
+        assertEquals("分享视频", card.title)
+        assertEquals("https://i0.hdslb.com/bfs/archive/cover.jpg", card.coverUrl)
+        assertEquals("BV16v411e7CW", card.bvid)
+        assertEquals("视频分享：分享视频", ImContentParser.parse(standardVideoSharePayload, msgType = 7, preview = true))
     }
 
     @Test
-    fun unwrapsNestedJsonStringForTypeSevenVideoCard() {
-        val payload = """{"content":"{\"title\":\"吃烧烤\",\"cover\":\"http://i0.hdslb.com/cover.jpg\"}"}"""
+    fun unwrapsNestedJsonStringWithStandardThumbField() {
+        val payload = """{"content":"{\"source\":5,\"title\":\"吃烧烤\",\"thumb\":\"http://i0.hdslb.com/cover.jpg\",\"bvid\":\"BV1abC123456\"}"}"""
 
-        val card = ImContentParser.parseSharedVideo(payload, msgType = 7)
+        val card = ImContentParser.parseSharedVideo(payload)
 
         assertNotNull(card)
         assertEquals("吃烧烤", card.title)
         assertEquals("https://i0.hdslb.com/cover.jpg", card.coverUrl)
+    }
+
+    @Test
+    fun doesNotTreatNonVideoShareWithThumbAsVideo() {
+        val payload = """{"source":10,"title":"相册分享","thumb":"http://i0.hdslb.com/album.jpg"}"""
+
+        assertNull(ImContentParser.parseSharedVideo(payload))
+        assertEquals("[分享了内容]", ImContentParser.parse(payload, msgType = 7))
     }
 
     @Test
