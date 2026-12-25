@@ -99,7 +99,13 @@ jobs:
             echo "kotlin.daemon.jvmargs=-Xmx6g -XX:+UseG1GC -Dfile.encoding=UTF-8"
           } >> gradle.properties
 
-      - name: Decode Android keystore (optional)
+      - name: Run Android host unit tests
+        working-directory: BiliCO
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace :shared:testAndroidHostTest
+
+      - name: Decode Android keystore
         working-directory: BiliCO
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -107,12 +113,24 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            for name in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+              if [ -z "${!name:-}" ]; then
+                echo "::error::Missing required Actions secret: $name"
+                exit 1
+              fi
+            done
+          fi
           if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > bilico-release.jks
             printf 'storeFile=bilico-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
               "$ANDROID_STORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" > keystore.properties
+            if ! keytool -list -keystore bilico-release.jks -storepass "$ANDROID_STORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null 2>&1; then
+              echo "::error::The configured Android signing key could not be opened."
+              exit 1
+            fi
           else
-            echo "ANDROID_KEYSTORE_BASE64 not set; falling back to debug signing."
+            echo "::notice::Pull request validation only; using the debug signing fallback for its non-release artifact."
           fi
 
       - name: Assemble Android Release APK
@@ -123,6 +141,9 @@ jobs:
           mkdir -p dist
           APK_FILE=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
           test -n "$APK_FILE"
+          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          "$BUILD_TOOLS/aapt" dump badging "$APK_FILE" | grep -F "package: name='erl.bilico.gangxiaoji'" >/dev/null
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK_FILE"
           cp "$APK_FILE" dist/BiliCO-android-release.apk
           ls -lh dist/BiliCO-android-release.apk
 

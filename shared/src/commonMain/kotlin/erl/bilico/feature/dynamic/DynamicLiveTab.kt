@@ -77,6 +77,12 @@ internal fun DynamicLiveTab(
     onCollapse: (Float) -> Unit,
     refreshTick: Int,
     gridState: LazyGridState = rememberLazyGridState(),
+    followingUsers: List<DynamicFollowUser>,
+    selectedMid: Long?,
+    unreadMids: Set<Long>,
+    followingLoading: Boolean,
+    onAllClick: () -> Unit,
+    onUserClick: (Long) -> Unit,
 ) {
     val viewModel: LiveListViewModel = viewModel(key = "dynamic-live") {
         LiveListViewModel(container.live, following = true)
@@ -217,6 +223,17 @@ internal fun DynamicLiveTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                item(key = "dynamic-following-users", span = { GridItemSpan(maxLineSpan) }) {
+                    DynamicFollowingBar(
+                        users = followingUsers,
+                        selectedMid = selectedMid,
+                        unreadMids = unreadMids,
+                        isLoading = followingLoading,
+                        onAllClick = onAllClick,
+                        onUserClick = onUserClick,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
                 if (state.items.isEmpty() && !state.isInitialLoading) {
                     item(key = "state", span = { GridItemSpan(maxLineSpan) }) {
                         Box(Modifier.fillMaxWidth()) {

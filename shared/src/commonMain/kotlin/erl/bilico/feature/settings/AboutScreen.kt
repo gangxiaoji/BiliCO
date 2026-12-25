@@ -202,11 +202,11 @@ fun AboutScreen(
             ) {
                 ArrowPreference(
                     title = "开源仓库",
-                    summary = "https://github.com/Costben/BiliCO",
+                    summary = "https://github.com/gangxiaoji/BiliCO",
                     statusText = "GitHub",
                     modifier = Modifier.testTag("about_repo"),
                     cardListPosition = CardListPosition.Head,
-                    onClick = { openExternalUrl(context, "https://github.com/Costben/BiliCO") },
+                    onClick = { openExternalUrl(context, "https://github.com/gangxiaoji/BiliCO") },
                 )
                 PreferenceDivider()
                 ArrowPreference(
@@ -215,7 +215,7 @@ fun AboutScreen(
                     statusText = "GPL-3.0",
                     modifier = Modifier.testTag("about_license"),
                     cardListPosition = CardListPosition.Middle,
-                    onClick = { openExternalUrl(context, "https://github.com/Costben/BiliCO/blob/main/LICENSE") },
+                    onClick = { openExternalUrl(context, "https://github.com/gangxiaoji/BiliCO/blob/main/LICENSE") },
                 )
                 PreferenceDivider()
                 ArrowPreference(

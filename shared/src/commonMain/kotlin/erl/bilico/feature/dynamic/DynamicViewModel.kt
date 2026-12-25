@@ -32,6 +32,7 @@ class DynamicViewModel(
     private val repository: DynamicRepository,
     private val session: SessionRepository,
     filter: DynamicFeedType = DynamicFeedType.ALL,
+    private val authorMid: Long? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DynamicUiState(filter = filter))
@@ -176,7 +177,9 @@ class DynamicViewModel(
         val requestOffset = if (firstPage) "" else offset
         val requestBaseline = if (firstPage) "" else baseline
         viewModelScope.launch {
-            val result = repository.feed(requestType, requestOffset, requestBaseline)
+            val result = authorMid
+                ?.let { repository.spaceFeed(it, requestOffset) }
+                ?: repository.feed(requestType, requestOffset, requestBaseline)
             if (firstPage && requestGeneration == generation && _state.value.isRefreshing) {
                 awaitChoreographyAndSpin(startedAt, minimumSpinMillis, minAfterBarrierMillis, waitBeforeCommit)
             }

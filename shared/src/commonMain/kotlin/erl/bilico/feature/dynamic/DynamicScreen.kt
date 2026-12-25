@@ -137,6 +137,7 @@ fun DynamicScreen(
     val account by container.session.account.collectAsStateWithLifecycle()
     val loggedIn = account != null
     val currentMid = account?.mid ?: container.session.mid()
+    var selectedAuthorMid by remember(currentMid) { mutableStateOf<Long?>(null) }
     val context = LocalPlatformContext.current
     val screenConfig = LocalScreenConfig.current
     val foldableMode by container.settings.foldableMode.collectAsStateWithLifecycle()
@@ -160,6 +161,7 @@ fun DynamicScreen(
     // 点胶囊翻页；滑完一页再把选中态写回去。
     // 回写必须等翻页停稳：动画途中 currentPage 会先经过中间那页，写回去会把动画打断在半路。
     LaunchedEffect(filterIndex) {
+        if (filterIndex != 0) selectedAuthorMid = null
         if (pagerState.settledPage != filterIndex) pagerState.animateScrollToPage(filterIndex)
     }
     LaunchedEffect(pagerState) {
@@ -183,6 +185,22 @@ fun DynamicScreen(
             )
         }
         return
+    }
+
+    val followingViewModel: DynamicFollowingViewModel = viewModel(key = "dynamic-following-$currentMid") {
+        DynamicFollowingViewModel(container.relations, container.live, container.session, container.appContext)
+    }
+    val followingState by followingViewModel.state.collectAsStateWithLifecycle()
+    val onFollowingSelection: (Long?) -> Unit = { mid ->
+        if (mid == null) {
+            selectedAuthorMid = null
+        } else if (selectedAuthorMid == mid) {
+            selectedAuthorMid = null
+        } else {
+            followingViewModel.markSeen(mid)
+            selectedAuthorMid = mid
+        }
+        onFilterSelect(0)
     }
 
     val activeFilter = DynamicFilters.getOrNull(pagerState.currentPage)?.first
@@ -218,14 +236,22 @@ fun DynamicScreen(
                     onCollapse = onCollapse,
                     refreshTick = refreshTick,
                     gridState = scrollStates.live,
+                    followingUsers = followingState.users,
+                    selectedMid = selectedAuthorMid,
+                    unreadMids = followingState.unreadMids,
+                    followingLoading = followingState.isLoading,
+                    onAllClick = { onFollowingSelection(null) },
+                    onUserClick = { onFollowingSelection(it) },
                 )
 
                 DynamicFilter.ALL, DynamicFilter.VIDEO -> {
                     val type = if (filter == DynamicFilter.ALL) DynamicFeedType.ALL else DynamicFeedType.VIDEO
                     val tabListState = if (filter == DynamicFilter.ALL) scrollStates.all else scrollStates.video
                     // 每个筛选一份自己的列表：滑到对面那页时内容已经加载好，不会先空一下再重新拉。
-                    val viewModel: DynamicViewModel = viewModel(key = "dynamic-${type.name}") {
-                        DynamicViewModel(container.dynamic, container.session, type)
+                    val viewModel: DynamicViewModel = viewModel(
+                        key = "dynamic-${type.name}-${selectedAuthorMid ?: "all"}",
+                    ) {
+                        DynamicViewModel(container.dynamic, container.session, type, selectedAuthorMid)
                     }
                     val state by viewModel.state.collectAsStateWithLifecycle()
                     val blocks by container.blocks.snapshot.collectAsStateWithLifecycle()
@@ -313,6 +339,13 @@ fun DynamicScreen(
                                 )
                             }
                         },
+                        followingViewModel = followingViewModel,
+                        followingUsers = followingState.users,
+                        selectedAuthorMid = selectedAuthorMid,
+                        unreadMids = followingState.unreadMids,
+                        followingLoading = followingState.isLoading,
+                        onAllFollowingClick = { onFollowingSelection(null) },
+                        onFollowingUserClick = { onFollowingSelection(it) },
                     )
                 }
             }
@@ -368,6 +401,13 @@ private fun DynamicContent(
     onDelete: (DynamicItemUi) -> Unit,
     onLike: (DynamicItemUi) -> Unit,
     onOpenHotReply: (DynamicItemUi, DynamicHotReply, ExpandOrigin?) -> Unit,
+    followingViewModel: DynamicFollowingViewModel,
+    followingUsers: List<DynamicFollowUser>,
+    selectedAuthorMid: Long?,
+    unreadMids: Set<Long>,
+    followingLoading: Boolean,
+    onAllFollowingClick: () -> Unit,
+    onFollowingUserClick: (Long) -> Unit,
 ) {
     BindScrollToTop(listState, enabled = active)
     val scope = rememberCoroutineScope()
@@ -427,6 +467,9 @@ private fun DynamicContent(
         shown = next
         listState.scrollToItem(0)
         listAlpha.animateTo(1f, tween(SwapFadeInMillis))
+    }
+    LaunchedEffect(viewModel, state.items) {
+        followingViewModel.observeDynamicItems(state.items)
     }
 
     // 双击底栏当前 Tab / 双击当前筛选 / 双击顶栏：立刻异步拉取，同时回顶并显示刷新球；等刷新球播完一小段后再显现新内容。
@@ -546,6 +589,17 @@ private fun DynamicContent(
                     horizontalArrangement = Arrangement.spacedBy(gridSpacing),
                     verticalItemSpacing = 8.dp,
                 ) {
+                    item(key = "dynamic-following-users", span = StaggeredGridItemSpan.FullLine) {
+                        DynamicFollowingBar(
+                            users = followingUsers,
+                            selectedMid = selectedAuthorMid,
+                            unreadMids = unreadMids,
+                            isLoading = followingLoading,
+                            onAllClick = onAllFollowingClick,
+                            onUserClick = onFollowingUserClick,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
                     if (shown.items.isEmpty() && !state.isInitialLoading) {
                         item(key = "state", span = StaggeredGridItemSpan.FullLine) {
                             if (state.error != null) {

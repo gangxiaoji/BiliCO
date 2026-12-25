@@ -62,7 +62,7 @@ expect fun installPlatformUpdatePackage(
 ): Result<Unit>
 
 object AppUpdater {
-    private const val REPO = "Costben/BiliCO"
+    private const val REPO = "gangxiaoji/BiliCO"
     private const val API = "https://api.github.com/repos/$REPO/releases?per_page=20"
 
     fun currentVersion(context: PlatformContext): String =
