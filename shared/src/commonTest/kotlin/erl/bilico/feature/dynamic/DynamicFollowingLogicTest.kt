@@ -24,6 +24,33 @@ class DynamicFollowingLogicTest {
     }
 
     @Test
+    fun barSortsLiveFirstThenUnreadThenReadByNewestDynamic() {
+        val followings = listOf(
+            DynamicFollowUser(user(1L), isLive = true),
+            DynamicFollowUser(user(2L), isLive = false),
+            DynamicFollowUser(user(3L), isLive = false),
+            DynamicFollowUser(user(4L), isLive = false),
+            DynamicFollowUser(user(5L), isLive = true),
+            DynamicFollowUser(user(6L), isLive = false),
+        )
+
+        val sorted = sortFollowingsForBar(
+            followings = followings,
+            unreadMids = setOf(2L, 4L),
+            latestDynamicByMid = mapOf(
+                1L to 100L,
+                2L to 120L,
+                3L to 130L,
+                4L to 140L,
+                5L to 500L,
+                6L to 150L,
+            ),
+        )
+
+        assertEquals(listOf(1L, 5L, 4L, 2L, 6L, 3L), sorted.map { it.user.mid })
+    }
+
+    @Test
     fun dynamicAtLastReadBoundaryIsNotUnread() {
         assertFalse(isDynamicUnread(latestTimeSec = 1_700_000_000L, lastReadTimeSec = 1_700_000_000L))
         assertFalse(isDynamicUnread(latestTimeSec = 1_699_999_999L, lastReadTimeSec = 1_700_000_000L))

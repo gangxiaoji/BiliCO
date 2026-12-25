@@ -134,7 +134,7 @@ internal fun MainBarUnderlay(
 
     val feedHasTabs = feedTabs.size > 1
     val feedNeedsTwoRow = feedHasTabs && !singleRowFeedTopBar
-    val dynamicNeedsTwoRow = loggedIn
+    val dynamicNeedsTwoRow = false
     val activeHasSegmentRow = (tab == 0 && feedNeedsTwoRow) || (tab == 1 && dynamicNeedsTwoRow)
     val segmentSlot = when {
         tab == 0 && feedNeedsTwoRow -> 0

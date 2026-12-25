@@ -51,6 +51,22 @@ internal fun prioritizeLiveFollowings(
 internal fun isDynamicUnread(latestTimeSec: Long, lastReadTimeSec: Long): Boolean =
     latestTimeSec > lastReadTimeSec
 
+/** 开播用户置顶；其余未读置顶，并按最新动态时间倒序；时间相同则保留当前顺序。 */
+internal fun sortFollowingsForBar(
+    followings: List<DynamicFollowUser>,
+    unreadMids: Set<Long>,
+    latestDynamicByMid: Map<Long, Long>,
+): List<DynamicFollowUser> = followings.withIndex()
+    .sortedWith(
+        compareByDescending<IndexedValue<DynamicFollowUser>> { it.value.isLive }
+            .thenByDescending { !it.value.isLive && it.value.user.mid in unreadMids }
+            .thenByDescending {
+                if (it.value.isLive) 0L else latestDynamicByMid[it.value.user.mid] ?: 0L
+            }
+            .thenBy { it.index },
+    )
+    .map { it.value }
+
 class DynamicFollowingViewModel(
     private val relations: RelationRepository,
     private val liveRepository: LiveRepository,
@@ -98,23 +114,27 @@ class DynamicFollowingViewModel(
                 loadedFollowings = loadAllFollowings(currentOwnerMid)
                 if (!isCurrent(currentOwnerMid, requestGeneration)) return@launch
 
-                val watermarks = initializeMissingWatermarks(currentOwnerMid, loadedFollowings)
+                val watermarks = loadWatermarks(currentOwnerMid, loadedFollowings)
                 if (!isCurrent(currentOwnerMid, requestGeneration)) return@launch
                 lastReadByMid.clear()
                 lastReadByMid.putAll(watermarks)
+                val initialUnreadMids = calculateUnread(loadedFollowings, watermarks)
+                val initialFollowings = prioritizeLiveFollowings(loadedFollowings, emptySet())
                 _state.update { state ->
                     state.copy(
-                        users = prioritizeLiveFollowings(loadedFollowings, emptySet()),
-                        unreadMids = calculateUnread(loadedFollowings, watermarks),
+                        users = sortFollowingsForBar(initialFollowings, initialUnreadMids, latestDynamicByMid),
+                        unreadMids = initialUnreadMids,
                     )
                 }
 
                 val liveMids = loadAllLiveMids()
                 if (!isCurrent(currentOwnerMid, requestGeneration)) return@launch
+                val liveUnreadMids = calculateUnread(loadedFollowings, lastReadByMid)
+                val liveFollowings = prioritizeLiveFollowings(loadedFollowings, liveMids)
                 _state.update { state ->
                     state.copy(
-                        users = prioritizeLiveFollowings(loadedFollowings, liveMids),
-                        unreadMids = calculateUnread(loadedFollowings, lastReadByMid),
+                        users = sortFollowingsForBar(liveFollowings, liveUnreadMids, latestDynamicByMid),
+                        unreadMids = liveUnreadMids,
                         isLoading = false,
                         error = null,
                     )
@@ -125,11 +145,15 @@ class DynamicFollowingViewModel(
                 if (!isCurrent(currentOwnerMid, requestGeneration)) return@launch
                 val watermarks = lastReadByMid.toMap()
                 _state.update { state ->
+                    val followings = if (loadedFollowings.isEmpty()) {
+                        state.users
+                    } else {
+                        prioritizeLiveFollowings(loadedFollowings, emptySet())
+                    }
+                    val unreadMids = calculateUnread(followings.map { it.user }, watermarks)
                     state.copy(
-                        users = if (loadedFollowings.isEmpty()) state.users else {
-                            prioritizeLiveFollowings(loadedFollowings, emptySet())
-                        },
-                        unreadMids = calculateUnread(loadedFollowings, watermarks),
+                        users = sortFollowingsForBar(followings, unreadMids, latestDynamicByMid),
+                        unreadMids = unreadMids,
                         isLoading = false,
                         error = failure.message ?: "关注动态栏加载失败",
                     )
@@ -150,7 +174,11 @@ class DynamicFollowingViewModel(
                 if (current == null || newest > current) latestDynamicByMid[mid] = newest
             }
         _state.update { state ->
-            state.copy(unreadMids = calculateUnread(state.users.map { it.user }, lastReadByMid))
+            val unreadMids = calculateUnread(state.users.map { it.user }, lastReadByMid)
+            state.copy(
+                users = sortFollowingsForBar(state.users, unreadMids, latestDynamicByMid),
+                unreadMids = unreadMids,
+            )
         }
     }
 
@@ -164,7 +192,11 @@ class DynamicFollowingViewModel(
         val seenAt = maxOf(currentTimeMillis() / MILLIS_PER_SECOND, latestDynamicByMid[mid] ?: 0L)
         lastReadByMid[mid] = seenAt
         _state.update { state ->
-            state.copy(unreadMids = state.unreadMids - mid)
+            val unreadMids = calculateUnread(state.users.map { it.user }, lastReadByMid)
+            state.copy(
+                users = sortFollowingsForBar(state.users, unreadMids, latestDynamicByMid),
+                unreadMids = unreadMids,
+            )
         }
         viewModelScope.launch {
             context.biliDataStore.edit { preferences ->
@@ -216,24 +248,15 @@ class DynamicFollowingViewModel(
         return result
     }
 
-    /** 新关注用户的初始水位只写一次；单次 DataStore edit 批量初始化，避免旧动态初次亮点。 */
-    private suspend fun initializeMissingWatermarks(
+    /** 无水位视为尚未看过；旧版本曾用当前时间初始化，会掩盖首批未读，因此使用 v2 键迁移。 */
+    private suspend fun loadWatermarks(
         owner: Long,
         users: List<FollowingUser>,
     ): Map<Long, Long> {
-        val store = context.biliDataStore
-        val now = currentTimeMillis() / MILLIS_PER_SECOND
-        val keys = users.distinctBy { it.mid }.associate { it.mid to watermarkKey(owner, it.mid) }
-        val current = store.data.first()
-        if (keys.values.any { current[it] == null }) {
-            store.edit { preferences ->
-                keys.forEach { (_, key) ->
-                    if (preferences[key] == null) preferences[key] = now
-                }
-            }
+        val snapshot = context.biliDataStore.data.first()
+        return users.distinctBy { it.mid }.associate { user ->
+            user.mid to (snapshot[watermarkKey(owner, user.mid)] ?: 0L)
         }
-        val snapshot = store.data.first()
-        return keys.mapNotNull { (mid, key) -> snapshot[key]?.let { mid to it } }.toMap()
     }
 
     private fun calculateUnread(
@@ -250,7 +273,7 @@ class DynamicFollowingViewModel(
         .toSet()
 
     private fun watermarkKey(ownerMid: Long, followedMid: Long) =
-        longPreferencesKey("dynamic_following_last_read_${ownerMid}_$followedMid")
+        longPreferencesKey("dynamic_following_last_read_v2_${ownerMid}_$followedMid")
 
     private companion object {
         const val FOLLOWING_PAGE_SIZE = 50

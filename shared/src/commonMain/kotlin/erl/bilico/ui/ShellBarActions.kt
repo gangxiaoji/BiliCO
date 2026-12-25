@@ -351,6 +351,7 @@ internal fun RowScope.TabActions(
     nav: NavState,
     onSearch: () -> Unit,
     onEditProfile: () -> Unit = {},
+    onDynamicCompose: () -> Unit = {},
 ) {
     when (tab) {
         0 -> {
@@ -397,6 +398,14 @@ internal fun RowScope.TabActions(
                         ),
                     )
                 }
+            }
+            HighlightedIconButton(
+                onClick = onDynamicCompose,
+                modifier = Modifier
+                    .couiTopAppBarActionItem()
+                    .testTag("top_dynamic_compose"),
+            ) {
+                Icon(COUIIcons.Add, "发动态", Modifier.size(24.dp))
             }
         }
 
@@ -685,6 +694,7 @@ internal fun MainTitleRow(
     rankingSectionArrow: Boolean,
     singleRowFeedTopBar: Boolean,
     onFeedRefresh: () -> Unit,
+    onDynamicCompose: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val feedNeedsTwoRow = feedTabs.size > 1 && !singleRowFeedTopBar
@@ -760,7 +770,13 @@ internal fun MainTitleRow(
                 collapsed = pageCollapsed,
                 actions = {
                     if (!(LocalVerticalRailActive.current && page == ME_TAB_INDEX)) {
-                        TabActions(page, nav, onSearch = {}, onEditProfile = onEditProfile)
+                        TabActions(
+                            page,
+                            nav,
+                            onSearch = {},
+                            onEditProfile = onEditProfile,
+                            onDynamicCompose = onDynamicCompose,
+                        )
                     }
                 },
             )

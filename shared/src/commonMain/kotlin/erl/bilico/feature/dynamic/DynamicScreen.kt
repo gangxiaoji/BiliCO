@@ -64,7 +64,6 @@ import erl.bilico.data.model.DynamicVideoCard
 import erl.bilico.data.repository.DynamicFeedType
 import erl.bilico.di.AppContainer
 import erl.bilico.feature.comment.CommentComposerSheet
-import erl.bilico.feature.feed.feedSegmentRowHeight
 import erl.bilico.ui.ExpandOrigin
 import erl.bilico.ui.LocalImageOriginRowKey
 import erl.bilico.ui.LocalImageOriginScope
@@ -158,8 +157,7 @@ fun DynamicScreen(
     var viewer by remember { mutableStateOf<Pair<List<DynamicImage>, Int>?>(null) }
     val onWatchLater = rememberDynamicWatchLater(container)
 
-    // 点胶囊翻页；滑完一页再把选中态写回去。
-    // 回写必须等翻页停稳：动画途中 currentPage 会先经过中间那页，写回去会把动画打断在半路。
+    // 当前动态页只保留关注动态流；状态回写仍跟 pager 的 settledPage 对齐。
     LaunchedEffect(filterIndex) {
         if (filterIndex != 0) selectedAuthorMid = null
         if (pagerState.settledPage != filterIndex) pagerState.animateScrollToPage(filterIndex)
@@ -174,7 +172,7 @@ fun DynamicScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = topInset + 48.dp, bottom = 66.dp + navBottomPadding()),
+                .padding(top = topInset + 8.dp, bottom = 66.dp + navBottomPadding()),
             contentAlignment = Alignment.Center,
         ) {
             EmptyState(
@@ -214,7 +212,7 @@ fun DynamicScreen(
         columns = columns,
         onColumnsChange = container.settings.feed::setLandscapeDynamicColumns,
         scrollableState = activeScrollState,
-        hudTopOffset = topInset + feedSegmentRowHeight() + 8.dp,
+        hudTopOffset = topInset + 8.dp,
         modifier = Modifier.fillMaxSize(),
     ) {
         HorizontalPager(
@@ -526,8 +524,7 @@ private fun DynamicContent(
             },
             modifier = Modifier.fillMaxSize(),
             state = pullState,
-            // 和顶栏下沿对齐，刷新球从胶囊行底边自然拉出。
-            contentPadding = PaddingValues(top = topInset + feedSegmentRowHeight()),
+            contentPadding = PaddingValues(top = topInset + 8.dp),
             colors = fullPagePullToRefreshColors(backgroundColor = pageContainerColor()),
             refreshTexts = FullPageRefreshTexts,
         ) {
@@ -544,7 +541,7 @@ private fun DynamicContent(
             }
             val layoutDirection = LocalLayoutDirection.current
             val startPad = horizontalPadding.calculateLeftPadding(layoutDirection)
-            val topPad = segmentTop + feedSegmentRowHeight()
+            val topPad = segmentTop
             val endPad = horizontalPadding.calculateRightPadding(layoutDirection)
             val bottomPad = 66.dp + navBottomPadding()
             SkeletonRevealContainer(
@@ -705,13 +702,11 @@ private fun DynamicContent(
     }
 }
 
-/** 动态页顶部的筛选分段；胶囊画在顶栏那一层，所以这份表外壳也要用。 */
+/** 动态页只展示关注动态流；用户横条负责聚焦到单个 UP。 */
 internal enum class DynamicFilter { ALL, VIDEO, LIVE }
 
 internal val DynamicFilters = listOf(
     DynamicFilter.ALL to "全部",
-    DynamicFilter.VIDEO to "视频",
-    DynamicFilter.LIVE to "直播",
 )
 
 @Composable

@@ -16,9 +16,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -27,6 +29,9 @@ import erl.bilico.ui.components.Avatar
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import kotlin.math.roundToInt
+
+private val FollowingEntryWidth = 76.dp
 
 @Composable
 internal fun DynamicFollowingBar(
@@ -39,10 +44,22 @@ internal fun DynamicFollowingBar(
     modifier: Modifier = Modifier,
 ) {
     val scheme = COUITheme.colorScheme
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    val userOrder = users.map { it.user.mid }
+    LaunchedEffect(selectedMid, userOrder) {
+        val selectedIndex = selectedMid?.let(userOrder::indexOf) ?: -1
+        if (selectedIndex < 0) {
+            if (selectedMid == null) scrollState.animateScrollTo(0)
+        } else {
+            val itemWidthPx = with(density) { FollowingEntryWidth.toPx().roundToInt() }
+            scrollState.animateScrollTo(itemWidthPx * (selectedIndex + 1))
+        }
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .horizontalScroll(scrollState)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -51,7 +68,7 @@ internal fun DynamicFollowingBar(
             selected = selectedMid == null,
             unread = false,
             onClick = onAllClick,
-            modifier = Modifier.width(68.dp),
+            modifier = Modifier.width(FollowingEntryWidth),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Box(
@@ -84,7 +101,7 @@ internal fun DynamicFollowingBar(
                 selected = selectedMid == user.mid,
                 unread = user.mid in unreadMids,
                 onClick = { onUserClick(user.mid) },
-                modifier = Modifier.width(68.dp),
+                modifier = Modifier.width(FollowingEntryWidth),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Box(

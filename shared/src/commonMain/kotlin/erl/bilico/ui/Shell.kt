@@ -101,7 +101,6 @@ import io.github.suqi8.coui.kmp.blur.LocalBackdrop
 import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
 import io.github.suqi8.coui.kmp.blur.rememberLayeredBackdrop
 import io.github.suqi8.coui.kmp.icon.COUIIcons
-import io.github.suqi8.coui.kmp.icon.extended.Add
 import io.github.suqi8.coui.kmp.icon.extended.Close
 import io.github.suqi8.coui.kmp.icon.extended.Settings
 import erl.bilico.ui.components.MenuEditIcon
@@ -262,7 +261,11 @@ fun MainShell(nav: NavState, container: AppContainer) {
         initialPage = segment.coerceIn(0, (feedTabs.size - 1).coerceAtLeast(0)),
         pageCount = { feedTabs.size },
     )
-    val dynamicPager = rememberPagerState(initialPage = dynamicFilterIndex, pageCount = { DynamicFilters.size })
+    val safeDynamicFilterIndex = dynamicFilterIndex.coerceIn(0, (DynamicFilters.size - 1).coerceAtLeast(0))
+    LaunchedEffect(safeDynamicFilterIndex) {
+        if (dynamicFilterIndex != safeDynamicFilterIndex) dynamicFilterIndex = safeDynamicFilterIndex
+    }
+    val dynamicPager = rememberPagerState(initialPage = safeDynamicFilterIndex, pageCount = { DynamicFilters.size })
     val feedScrollStates = rememberFeedScrollStates()
     val dynamicScrollStates = rememberDynamicScrollStates()
     val meListState = rememberLazyListState()
@@ -271,7 +274,7 @@ fun MainShell(nav: NavState, container: AppContainer) {
     val pageDensity = LocalDensity.current
     val titleHeightPx = with(pageDensity) { TitleRowHeight.toPx() }
     val feedHasTwoRow = feedTabs.size > 1 && !singleRowFeedTopBar
-    val currentTabHasTwoRow = (tab == 0 && feedHasTwoRow) || (tab == 1 && account != null)
+    val currentTabHasTwoRow = tab == 0 && feedHasTwoRow
     val feedCollapsedFraction: () -> Float = {
         if (searchExpanded || !feedHasTwoRow) 0f else (feedCollapse / titleHeightPx).coerceIn(0f, 1f)
     }
@@ -410,7 +413,7 @@ fun MainShell(nav: NavState, container: AppContainer) {
                                 container = container,
                                 nav = nav,
                                 topInset = topBarHeight,
-                                filterIndex = dynamicFilterIndex,
+                                filterIndex = safeDynamicFilterIndex,
                                 onFilterSelect = { dynamicFilterIndex = it },
                                 pagerState = dynamicPager,
                                 onCollapse = { dynamicCollapse = it },
@@ -508,12 +511,8 @@ fun MainShell(nav: NavState, container: AppContainer) {
                         },
                         barBounds = if (feedPanelCovering) null else topBarBounds,
                         orbVisible = if (enteringOverMain) settledOrbVisible else rawOrbVisible,
-                        leftOrbVisible = tab == DYNAMIC_TAB_INDEX,
-                        onLeftOrbClick = {
-                            if (!feedPanelCovering) {
-                                if (account == null) nav.push(Route.Login) else dynamicComposerOpen = true
-                            }
-                        },
+                        leftOrbVisible = false,
+                        onLeftOrbClick = {},
                         orbOrigin = nav.orbOrigin,
                         orbArtworkUrl = PlaybackBridge.currentArtworkUrl,
                         orbIsPlaying = PlaybackBridge.currentIsPlaying && (onMainTab || nav.isMinimizingToOrb),
@@ -620,19 +619,6 @@ fun MainShell(nav: NavState, container: AppContainer) {
             }
             val railBottomButtons = buildList {
                 when (tab) {
-                    DYNAMIC_TAB_INDEX -> add(
-                        VerticalRailButton(
-                            icon = COUIIcons.Add,
-                            contentDescription = "发动态",
-                            slotKey = "end",
-                            onClick = {
-                                if (!feedPanelCovering) {
-                                    if (account == null) nav.push(Route.Login) else dynamicComposerOpen = true
-                                }
-                            },
-                        ),
-                    )
-
                     ME_TAB_INDEX -> add(
                         VerticalRailButton(
                             icon = COUIIcons.Settings,
@@ -796,6 +782,9 @@ fun MainShell(nav: NavState, container: AppContainer) {
                     onEditProfile = {
                         if (account == null) showToast(context, "登录后可用")
                         else editProfileOpen = true
+                    },
+                    onDynamicCompose = {
+                        if (account == null) nav.push(Route.Login) else dynamicComposerOpen = true
                     },
                     feedTabs = feedTabs,
                     feedTabLabels = feedTabLabels,
