@@ -37,6 +37,30 @@ class ImContentParserTest {
     }
 
     @Test
+    fun parsesTypeSevenVideoCardWhenChatPayloadOmitsMarkerFields() {
+        val payload = """{"title":"吃烧烤","cover":"http://i0.hdslb.com/cover.jpg"}"""
+
+        val card = ImContentParser.parseSharedVideo(payload, msgType = 7)
+
+        assertNotNull(card)
+        assertEquals("吃烧烤", card.title)
+        assertEquals("https://i0.hdslb.com/cover.jpg", card.coverUrl)
+        assertNull(ImContentParser.parseSharedVideo(payload))
+        assertEquals("视频分享：吃烧烤", ImContentParser.parse(payload, msgType = 7, preview = true))
+    }
+
+    @Test
+    fun unwrapsNestedJsonStringForTypeSevenVideoCard() {
+        val payload = """{"content":"{\"title\":\"吃烧烤\",\"cover\":\"http://i0.hdslb.com/cover.jpg\"}"}"""
+
+        val card = ImContentParser.parseSharedVideo(payload, msgType = 7)
+
+        assertNotNull(card)
+        assertEquals("吃烧烤", card.title)
+        assertEquals("https://i0.hdslb.com/cover.jpg", card.coverUrl)
+    }
+
+    @Test
     fun leavesUnknownOrMalformedSharePayloadAsGenericShare() {
         assertNull(ImContentParser.parseSharedVideo("""{"title":"没有封面的内容","times":152}"""))
         assertEquals("[分享了内容]", ImContentParser.parse("not-json", msgType = 7))

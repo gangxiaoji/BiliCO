@@ -3,6 +3,10 @@ package erl.bilico.data.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -191,33 +195,73 @@ object ImContentParser {
         }.getOrNull()
     }
 
-    fun parseSharedVideo(content: String): ImSharedVideoCard? {
+    fun parseSharedVideo(content: String, msgType: Int? = null): ImSharedVideoCard? {
         if (content.isBlank()) return null
         return runCatching {
-            val obj = json.parseToJsonElement(content).jsonObject
-            val title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
-            val rawCover = obj["cover"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
-            val rawBvid = obj["bvid"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
-            val videoUrl = listOf("jump_url", "url", "link", "share_url")
-                .asSequence()
-                .mapNotNull { key -> obj[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotBlank) }
-                .firstOrNull()
-                .orEmpty()
-            val bvid = bvidPattern.find(rawBvid)?.value
-                ?: bvidPattern.find(videoUrl)?.value
-                ?: ""
-            val hasVideoMarker = "times" in obj || bvid.isNotBlank() || videoUrl.isNotBlank()
-            if (title.isBlank() || rawCover.isBlank() || !hasVideoMarker) return@runCatching null
-
-            val coverUrl = when {
-                rawCover.startsWith("//") -> "https:$rawCover"
-                rawCover.startsWith("http://") -> "https://${rawCover.removePrefix("http://")}"
-                else -> rawCover
-            }
-            if (!coverUrl.startsWith("https://") && !coverUrl.startsWith("http://")) return@runCatching null
-            ImSharedVideoCard(title = title, coverUrl = coverUrl, bvid = bvid)
+            findSharedVideo(
+                element = json.parseToJsonElement(content),
+                allowUnmarked = msgType == 7,
+                depth = 0,
+            )
         }.getOrNull()
     }
+
+    private fun findSharedVideo(
+        element: JsonElement,
+        allowUnmarked: Boolean,
+        depth: Int,
+    ): ImSharedVideoCard? {
+        if (depth > 8) return null
+        return when (element) {
+            is JsonObject -> {
+                val title = element.firstNonBlankText("title")
+                val rawCover = element.firstNonBlankText("cover", "cover_url", "pic", "image", "thumbnail")
+                val rawBvid = element.firstNonBlankText("bvid")
+                val videoUrl = element.firstNonBlankText("jump_url", "url", "link", "share_url")
+                val bvid = bvidPattern.find(rawBvid)?.value
+                    ?: bvidPattern.find(videoUrl)?.value
+                    ?: ""
+                val hasVideoMarker = "times" in element || bvid.isNotBlank() || videoUrl.isNotBlank()
+                if (title.isNotBlank() && rawCover.isNotBlank() && (hasVideoMarker || allowUnmarked)) {
+                    val coverUrl = when {
+                        rawCover.startsWith("//") -> "https:$rawCover"
+                        rawCover.startsWith("http://") -> "https://${rawCover.removePrefix("http://") }"
+                        else -> rawCover
+                    }
+                    if (coverUrl.startsWith("https://") || coverUrl.startsWith("http://")) {
+                        ImSharedVideoCard(title = title, coverUrl = coverUrl, bvid = bvid)
+                    } else {
+                        null
+                    }
+                } else {
+                    element.values.firstNotNullOfOrNull { child ->
+                        findSharedVideo(child, allowUnmarked, depth + 1)
+                    }
+                }
+            }
+            is JsonArray -> element.firstNotNullOfOrNull { child ->
+                findSharedVideo(child, allowUnmarked, depth + 1)
+            }
+            is JsonPrimitive -> {
+                val nested = element.contentOrNull?.trim().orEmpty()
+                if (element.isString && (nested.startsWith("{") || nested.startsWith("["))) {
+                    runCatching {
+                        findSharedVideo(json.parseToJsonElement(nested), allowUnmarked, depth + 1)
+                    }.getOrNull()
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
+    private fun JsonObject.firstNonBlankText(vararg keys: String): String =
+        keys.asSequence()
+            .mapNotNull { key ->
+                (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
+            }
+            .firstOrNull()
+            .orEmpty()
 
     /**
      * 把私信 content 转成可读文本。
@@ -227,7 +271,7 @@ object ImContentParser {
      */
     fun parse(content: String, msgType: Int, preview: Boolean = false): String {
         if (content.isBlank()) return ""
-        parseSharedVideo(content)?.let { card ->
+        parseSharedVideo(content, msgType)?.let { card ->
             return if (preview) "视频分享：${card.title}" else card.title
         }
         return runCatching {
