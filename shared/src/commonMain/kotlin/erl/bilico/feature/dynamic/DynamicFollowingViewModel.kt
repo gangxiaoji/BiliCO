@@ -67,6 +67,11 @@ internal fun sortFollowingsForBar(
     )
     .map { it.value }
 
+internal fun preserveFollowingOrderWithUnread(
+    state: DynamicFollowingUiState,
+    unreadMids: Set<Long>,
+): DynamicFollowingUiState = state.copy(unreadMids = unreadMids)
+
 class DynamicFollowingViewModel(
     private val relations: RelationRepository,
     private val liveRepository: LiveRepository,
@@ -79,6 +84,8 @@ class DynamicFollowingViewModel(
     private var ownerMid = 0L
     private var generation = 0
     private var refreshJob: Job? = null
+    private var initialOrderPublished = false
+    private var reorderRequestedWhileRefreshing = false
     private val lastReadByMid = mutableMapOf<Long, Long>()
     private val latestDynamicByMid = mutableMapOf<Long, Long>()
 
@@ -88,7 +95,7 @@ class DynamicFollowingViewModel(
                 val nextOwnerMid = account?.mid?.takeIf { it > 0L } ?: 0L
                 if (nextOwnerMid != ownerMid) {
                     changeOwner(nextOwnerMid)
-                    if (nextOwnerMid > 0L) refresh()
+                    if (nextOwnerMid > 0L) refresh(reorder = false)
                 } else if (nextOwnerMid <= 0L && _state.value.isLoading) {
                     _state.update { it.copy(isLoading = false) }
                 }
@@ -97,14 +104,17 @@ class DynamicFollowingViewModel(
     }
 
     /** 拉取全部关注用户与全部在播关注用户；同一时间只允许一个有效分页任务。 */
-    fun refresh() {
+    fun refresh(reorder: Boolean = true) {
         val currentOwnerMid = session.account.value?.mid?.takeIf { it > 0L } ?: 0L
         if (currentOwnerMid != ownerMid) changeOwner(currentOwnerMid)
         if (currentOwnerMid <= 0L) {
             _state.value = DynamicFollowingUiState(isLoading = false)
             return
         }
-        if (refreshJob?.isActive == true) return
+        if (refreshJob?.isActive == true) {
+            if (reorder) reorderRequestedWhileRefreshing = true
+            return
+        }
 
         val requestGeneration = ++generation
         _state.update { it.copy(isLoading = true, error = null) }
@@ -119,31 +129,35 @@ class DynamicFollowingViewModel(
                 lastReadByMid.clear()
                 lastReadByMid.putAll(watermarks)
                 val initialUnreadMids = calculateUnread(loadedFollowings, watermarks)
-                val initialFollowings = prioritizeLiveFollowings(loadedFollowings, emptySet())
                 _state.update { state ->
-                    state.copy(
-                        users = sortFollowingsForBar(initialFollowings, initialUnreadMids, latestDynamicByMid),
-                        unreadMids = initialUnreadMids,
-                    )
+                    preserveFollowingOrderWithUnread(state, initialUnreadMids)
                 }
 
                 val liveMids = loadAllLiveMids()
                 if (!isCurrent(currentOwnerMid, requestGeneration)) return@launch
                 val liveUnreadMids = calculateUnread(loadedFollowings, lastReadByMid)
                 val liveFollowings = prioritizeLiveFollowings(loadedFollowings, liveMids)
+                val shouldReorder = reorder || reorderRequestedWhileRefreshing || _state.value.users.isEmpty()
                 _state.update { state ->
                     state.copy(
-                        users = sortFollowingsForBar(liveFollowings, liveUnreadMids, latestDynamicByMid),
+                        users = if (shouldReorder) {
+                            sortFollowingsForBar(liveFollowings, liveUnreadMids, latestDynamicByMid)
+                        } else {
+                            state.users
+                        },
                         unreadMids = liveUnreadMids,
                         isLoading = false,
                         error = null,
                     )
                 }
+                if (reorder || reorderRequestedWhileRefreshing) initialOrderPublished = true
+                reorderRequestedWhileRefreshing = false
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
                 if (!isCurrent(currentOwnerMid, requestGeneration)) return@launch
                 val watermarks = lastReadByMid.toMap()
+                val shouldReorder = reorder || reorderRequestedWhileRefreshing || _state.value.users.isEmpty()
                 _state.update { state ->
                     val followings = if (loadedFollowings.isEmpty()) {
                         state.users
@@ -152,18 +166,24 @@ class DynamicFollowingViewModel(
                     }
                     val unreadMids = calculateUnread(followings.map { it.user }, watermarks)
                     state.copy(
-                        users = sortFollowingsForBar(followings, unreadMids, latestDynamicByMid),
+                        users = if (shouldReorder) {
+                            sortFollowingsForBar(followings, unreadMids, latestDynamicByMid)
+                        } else {
+                            state.users
+                        },
                         unreadMids = unreadMids,
                         isLoading = false,
                         error = failure.message ?: "关注动态栏加载失败",
                     )
                 }
+                if (reorder || reorderRequestedWhileRefreshing) initialOrderPublished = true
+                reorderRequestedWhileRefreshing = false
             }
         }
     }
 
     /** 动态列表到达后仅在内存中合并最新发布时间；不随每次列表更新写 DataStore。 */
-    fun observeDynamicItems(items: List<DynamicItemUi>) {
+    fun observeDynamicItems(items: List<DynamicItemUi>, initialFeedLoaded: Boolean = false) {
         if (ownerMid <= 0L || session.account.value?.mid != ownerMid) return
         items.asSequence()
             .filter { it.authorMid > 0L && it.timeSec > 0L }
@@ -175,10 +195,15 @@ class DynamicFollowingViewModel(
             }
         _state.update { state ->
             val unreadMids = calculateUnread(state.users.map { it.user }, lastReadByMid)
-            state.copy(
-                users = sortFollowingsForBar(state.users, unreadMids, latestDynamicByMid),
-                unreadMids = unreadMids,
-            )
+            if (initialFeedLoaded && !initialOrderPublished) {
+                initialOrderPublished = true
+                state.copy(
+                    users = sortFollowingsForBar(state.users, unreadMids, latestDynamicByMid),
+                    unreadMids = unreadMids,
+                )
+            } else {
+                preserveFollowingOrderWithUnread(state, unreadMids)
+            }
         }
     }
 
@@ -191,12 +216,10 @@ class DynamicFollowingViewModel(
 
         val seenAt = maxOf(currentTimeMillis() / MILLIS_PER_SECOND, latestDynamicByMid[mid] ?: 0L)
         lastReadByMid[mid] = seenAt
+        initialOrderPublished = true
         _state.update { state ->
             val unreadMids = calculateUnread(state.users.map { it.user }, lastReadByMid)
-            state.copy(
-                users = sortFollowingsForBar(state.users, unreadMids, latestDynamicByMid),
-                unreadMids = unreadMids,
-            )
+            preserveFollowingOrderWithUnread(state, unreadMids)
         }
         viewModelScope.launch {
             context.biliDataStore.edit { preferences ->
@@ -210,6 +233,8 @@ class DynamicFollowingViewModel(
         generation++
         refreshJob?.cancel()
         refreshJob = null
+        initialOrderPublished = false
+        reorderRequestedWhileRefreshing = false
         lastReadByMid.clear()
         latestDynamicByMid.clear()
         _state.value = DynamicFollowingUiState(isLoading = nextOwnerMid > 0L)

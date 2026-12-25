@@ -77,6 +77,7 @@ internal fun DynamicLiveTab(
     onCollapse: (Float) -> Unit,
     refreshTick: Int,
     gridState: LazyGridState = rememberLazyGridState(),
+    followingViewModel: DynamicFollowingViewModel,
     followingUsers: List<DynamicFollowUser>,
     selectedMid: Long?,
     unreadMids: Set<Long>,
@@ -142,6 +143,7 @@ internal fun DynamicLiveTab(
             gridState.animateScrollToItem(0)
         },
         onStartRefresh = { minSpin, postBarrier, barrier ->
+            followingViewModel.refresh()
             viewModel.refresh(
                 minimumSpinMillis = minSpin,
                 minAfterBarrierMillis = postBarrier,
@@ -159,6 +161,7 @@ internal fun DynamicLiveTab(
             if (gridState.firstVisibleItemIndex > 0) {
                 scope.launch { gridState.scrollToItem(0) }
             }
+            followingViewModel.refresh()
             viewModel.refresh(
                 minimumSpinMillis = minSpin,
                 minAfterBarrierMillis = postBarrier,
@@ -239,7 +242,10 @@ internal fun DynamicLiveTab(
                         Box(Modifier.fillMaxWidth()) {
                             if (state.error != null) {
                                 ErrorState(state.error.orEmpty()) {
-                                    scope.launch { viewModel.refresh() }
+                                    scope.launch {
+                                        followingViewModel.refresh()
+                                        viewModel.refresh()
+                                    }
                                 }
                             } else {
                                 EmptyState("关注的主播暂时都没在播")

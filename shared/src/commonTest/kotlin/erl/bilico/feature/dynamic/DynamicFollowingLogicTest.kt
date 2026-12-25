@@ -51,6 +51,21 @@ class DynamicFollowingLogicTest {
     }
 
     @Test
+    fun changingUnreadDotsKeepsTheCurrentFollowingOrder() {
+        val users = listOf(
+            DynamicFollowUser(user(10L), isLive = false),
+            DynamicFollowUser(user(20L), isLive = true),
+            DynamicFollowUser(user(30L), isLive = false),
+        )
+        val current = DynamicFollowingUiState(users = users, unreadMids = setOf(10L, 30L))
+
+        val next = preserveFollowingOrderWithUnread(current, unreadMids = setOf(30L))
+
+        assertEquals(listOf(10L, 20L, 30L), next.users.map { it.user.mid })
+        assertEquals(setOf(30L), next.unreadMids)
+    }
+
+    @Test
     fun dynamicAtLastReadBoundaryIsNotUnread() {
         assertFalse(isDynamicUnread(latestTimeSec = 1_700_000_000L, lastReadTimeSec = 1_700_000_000L))
         assertFalse(isDynamicUnread(latestTimeSec = 1_699_999_999L, lastReadTimeSec = 1_700_000_000L))

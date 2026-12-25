@@ -210,7 +210,6 @@ fun DynamicScreen(
             followingViewModel.markSeen(mid)
             selectedAuthorMid = mid
         }
-        onFilterSelect(0)
     }
 
     val activeFilter = DynamicFilters.getOrNull(pagerState.currentPage)?.first
@@ -249,6 +248,7 @@ fun DynamicScreen(
                     onCollapse = onCollapse,
                     refreshTick = refreshTick,
                     gridState = scrollStates.live,
+                    followingViewModel = followingViewModel,
                     followingUsers = followingState.users,
                     selectedMid = selectedAuthorMid,
                     unreadMids = followingState.unreadMids,
@@ -444,12 +444,14 @@ private fun DynamicContent(
     val pullTop = topInset + feedSegmentRowHeight()
     val segmentTop = pullTop + 8.dp
 
-    // 刷新结果不直接换上：旧列表原地淡出，看不见时换成新批次并回到第一条，再淡入。
-    // 这样不会先在顶上冒出拼接占位、再从中间闪回顶部。
+    // 刷新批次仍在显式刷新时回顶；只切换作者时保留列表和头像条当前位置。
     var shown by remember {
         mutableStateOf(ShownDynamic(state.items, state.refreshInsertedCount, state.refreshSerial))
     }
-    val showSkeleton = state.isInitialLoading && shown.items.isEmpty()
+    var shownAuthorMid by remember { mutableStateOf(selectedAuthorMid) }
+    var authorSwitchPending by remember { mutableStateOf(false) }
+    val switchingAuthor = selectedAuthorMid != shownAuthorMid || authorSwitchPending
+    val showSkeleton = !switchingAuthor && state.isInitialLoading && shown.items.isEmpty()
     val listAlpha = remember { Animatable(1f) }
 
     // 和推荐流同一套折叠规则：翻过第一条就收起，回到顶部才展开。只有自己是当前页时才上报。
@@ -485,8 +487,19 @@ private fun DynamicContent(
             }
     }
 
-    LaunchedEffect(state.items, state.refreshSerial) {
+    LaunchedEffect(state.items, state.refreshSerial, state.error, selectedAuthorMid) {
+        if (shownAuthorMid != selectedAuthorMid) {
+            shownAuthorMid = selectedAuthorMid
+            authorSwitchPending = true
+        }
         val next = ShownDynamic(state.items, state.refreshInsertedCount, state.refreshSerial)
+        if (authorSwitchPending) {
+            if (state.refreshSerial == 0 && state.error == null) return@LaunchedEffect
+            authorSwitchPending = false
+            shown = next
+            listAlpha.snapTo(1f)
+            return@LaunchedEffect
+        }
         if (next.serial == shown.serial || shown.items.isEmpty()) {
             shown = next
             listAlpha.snapTo(1f)
@@ -497,8 +510,11 @@ private fun DynamicContent(
         listState.scrollToItem(0)
         listAlpha.animateTo(1f, tween(SwapFadeInMillis))
     }
-    LaunchedEffect(viewModel, state.items) {
-        followingViewModel.observeDynamicItems(state.items)
+    LaunchedEffect(viewModel, state.items, state.refreshSerial) {
+        followingViewModel.observeDynamicItems(
+            items = state.items,
+            initialFeedLoaded = state.refreshSerial > 0,
+        )
     }
 
     // 双击底栏当前 Tab / 双击当前筛选 / 双击顶栏：立刻异步拉取，同时回顶并显示刷新球；等刷新球播完一小段后再显现新内容。
@@ -515,6 +531,7 @@ private fun DynamicContent(
             listState.animateScrollToItem(0)
         },
         onStartRefresh = { minSpin, postBarrier, barrier ->
+            followingViewModel.refresh()
             viewModel.refresh(
                 minimumSpinMillis = minSpin,
                 minAfterBarrierMillis = postBarrier,
@@ -547,6 +564,7 @@ private fun DynamicContent(
         BiliFullPagePullToRefresh(
             isRefreshing = state.isRefreshing,
             onRefreshWithBarrier = { minSpin, postBarrier, barrier ->
+                followingViewModel.refresh()
                 viewModel.refresh(
                     minimumSpinMillis = minSpin,
                     minAfterBarrierMillis = postBarrier,
@@ -632,7 +650,10 @@ private fun DynamicContent(
                         item(key = "state", span = StaggeredGridItemSpan.FullLine) {
                             if (state.error != null) {
                                 ErrorState(state.error.orEmpty()) {
-                                    scope.launch { viewModel.refresh() }
+                                    scope.launch {
+                                        followingViewModel.refresh()
+                                        viewModel.refresh()
+                                    }
                                 }
                             } else if (state.filter == DynamicFeedType.UP && !state.isEnd) {
                                 EmptyState(
@@ -697,6 +718,7 @@ private fun DynamicContent(
                         item(key = RefreshDividerKey, span = StaggeredGridItemSpan.FullLine) {
                             RefreshDivider(
                                 onBackToTop = {
+                                    followingViewModel.refresh()
                                     viewModel.refresh()
                                     scope.launch { listState.animateScrollToItem(0) }
                                 },

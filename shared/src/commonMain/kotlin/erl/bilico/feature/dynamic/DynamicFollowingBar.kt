@@ -47,11 +47,9 @@ internal fun DynamicFollowingBar(
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
     val userOrder = users.map { it.user.mid }
-    LaunchedEffect(selectedMid, userOrder) {
+    LaunchedEffect(userOrder) {
         val selectedIndex = selectedMid?.let(userOrder::indexOf) ?: -1
-        if (selectedIndex < 0) {
-            if (selectedMid == null) scrollState.animateScrollTo(0)
-        } else {
+        if (selectedIndex >= 0) {
             val itemWidthPx = with(density) { FollowingEntryWidth.toPx().roundToInt() }
             scrollState.animateScrollTo(itemWidthPx * (selectedIndex + 1))
         }
