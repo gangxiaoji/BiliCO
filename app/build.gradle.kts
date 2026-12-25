@@ -24,8 +24,8 @@ android {
         applicationId = "erl.bilico.gangxiaoji"
         minSdk = 26
         targetSdk = 37
-        versionCode = 163
-        versionName = "0.5.10-pre"
+        versionCode = 164
+        versionName = "0.5.11-pre"
     }
 
     signingConfigs {

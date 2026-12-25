@@ -570,69 +570,73 @@ internal fun FloatingBottomBar(
                 modifier = Modifier.fillMaxWidth(BottomNavigationWidthFraction),
                 startAccessoryVisible = leftOrbVisible,
                 endAccessoryVisible = orbVisible,
-                startAccessory = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("dynamic_compose_orb")
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Button,
-                                onClick = onLeftOrbClick,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = COUIIcons.Add,
-                            contentDescription = "发动态",
-                            modifier = Modifier.size(24.dp),
-                            tint = COUITheme.colorScheme.onSurface,
-                        )
-                    }
-                },
-                endAccessory = {
-                    val orbCapturedKey = remember(orbOrigin) { intArrayOf(-1) }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("playback_fusion_orb")
-                            .combinedClickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Button,
-                                onLongClick = { orbMenuExpanded = true },
-                                onClick = onOrbClick,
+                startAccessory = if (leftOrbVisible) {
+                    {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("dynamic_compose_orb")
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = onLeftOrbClick,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = COUIIcons.Add,
+                                contentDescription = "发动态",
+                                modifier = Modifier.size(24.dp),
+                                tint = COUITheme.colorScheme.onSurface,
                             )
-                            .drawWithContent {
-                                if (orbOrigin != null && orbOrigin.recording) {
-                                    val key = orbOrigin.refreshKey
-                                    orbOrigin.layer.setOffscreenCaching(true)
-                                    if (orbCapturedKey[0] != key) {
-                                        orbOrigin.layer.record { this@drawWithContent.drawContent() }
-                                        orbCapturedKey[0] = key
-                                    }
-                                    drawLayer(orbOrigin.layer)
-                                } else {
-                                    orbOrigin?.layer?.setOffscreenCaching(false)
-                                    drawContent()
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        PlaybackOrbContent(
-                            artworkUrl = orbArtworkUrl,
-                            isPlaying = orbIsPlaying,
-                        )
-                        PlaybackOrbMenu(
-                            expanded = orbMenuExpanded,
-                            isPlaying = orbIsPlaying,
-                            onDismissRequest = { orbMenuExpanded = false },
-                            onTogglePlay = onOrbTogglePlay,
-                            onStopPlayback = onOrbStop,
-                        )
+                        }
                     }
-                },
+                } else null,
+                endAccessory = if (orbVisible) {
+                    {
+                        val orbCapturedKey = remember(orbOrigin) { intArrayOf(-1) }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("playback_fusion_orb")
+                                .combinedClickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    role = Role.Button,
+                                    onLongClick = { orbMenuExpanded = true },
+                                    onClick = onOrbClick,
+                                )
+                                .drawWithContent {
+                                    if (orbOrigin != null && orbOrigin.recording) {
+                                        val key = orbOrigin.refreshKey
+                                        orbOrigin.layer.setOffscreenCaching(true)
+                                        if (orbCapturedKey[0] != key) {
+                                            orbOrigin.layer.record { this@drawWithContent.drawContent() }
+                                            orbCapturedKey[0] = key
+                                        }
+                                        drawLayer(orbOrigin.layer)
+                                    } else {
+                                        orbOrigin?.layer?.setOffscreenCaching(false)
+                                        drawContent()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PlaybackOrbContent(
+                                artworkUrl = orbArtworkUrl,
+                                isPlaying = orbIsPlaying,
+                            )
+                            PlaybackOrbMenu(
+                                expanded = orbMenuExpanded,
+                                isPlaying = orbIsPlaying,
+                                onDismissRequest = { orbMenuExpanded = false },
+                                onTogglePlay = onOrbTogglePlay,
+                                onStopPlayback = onOrbStop,
+                            )
+                        }
+                    }
+                } else null,
             ) {
                 BottomFloatingNavigationBarItem(
                     selected = tab == 0,
