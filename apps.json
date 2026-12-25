@@ -1,35 +1,7 @@
 {
   "name": "BiliCO",
   "identifier": "erl.bilico.source",
-  "sourceURL": "https://raw.githubusercontent.com/Costben/BiliCO/main/apps.json",
-  "apps": [
-    {
-      "name": "BiliCO",
-      "bundleIdentifier": "erl.bilico",
-      "developerName": "Costben",
-      "subtitle": "第三方哔哩哔哩多端客户端",
-      "localizedDescription": "第三方哔哩哔哩多端客户端（Android & iOS），基于 Kotlin Multiplatform + Compose Multiplatform 与 COUI 17 设计语言打造。",
-      "iconURL": "https://raw.githubusercontent.com/Costben/BiliCO/main/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
-      "tintColor": "FB7299",
-      "screenshotURLs": [],
-      "versions": [
-        {
-          "version": "0.4.0",
-          "buildVersion": "138",
-          "date": "2026-11-26T15:24:27Z",
-          "localizedDescription": "- 合并 Android 与 iOS 为统一多端工程并发布首个 iOS 正式版，接入原生画中画、灵动岛与锁屏播控，支持非画中画退后台持续播音及本地离线缓存播放（[708fd21](https://github.com/Costben/BiliCO/commit/708fd21ce4a4200aed070add07247b46899a45f9), [6518742](https://github.com/Costben/BiliCO/commit/6518742ebe9e9d44ffa262bf94b3d73082a8f7a0), [82053e9](https://github.com/Costben/BiliCO/commit/82053e9a30048e77c206d412749f6c4c36dbcb11), [18f4386](https://github.com/Costben/BiliCO/commit/18f438610ebec7cc2518a838d210256fd73f0e73)）\n- 新增定时关闭与详情页自动播放顶栏开关，支持视频与番剧详情页标题长按选中复制，并放宽竖屏全屏顶栏设置与菜单显示高度（[fac08c5](https://github.com/Costben/BiliCO/commit/fac08c5b8765738f57b82d19ef362f59411a5350), [f890c9d](https://github.com/Costben/BiliCO/commit/f890c9d127441549bbbcc044ad9ce40971aea40d), [700d57d](https://github.com/Costben/BiliCO/commit/700d57de204dee6b3b1de31cfd71b2b6cd3ca88e), [7300fcb](https://github.com/Costben/BiliCO/commit/7300fcb703eb96d9c1666ec45fe52f2de9767419)）\n- 优化竖屏视频上下拖动与播放期间简介/评论区滚动流畅度，修复缩回融合球越界与冷启动卡顿、返回动画期间画面提前黑屏及竖屏退全屏底部黑边闪现（[cd61dd0](https://github.com/Costben/BiliCO/commit/cd61dd01dc257cfa57169d793f6e9bf75a55a2f2), [8b81a38](https://github.com/Costben/BiliCO/commit/8b81a38230984fd5e4b17cc7dc810f546d815832), [3bc197c](https://github.com/Costben/BiliCO/commit/3bc197ce055f1d15d94be297b3b5579a7589e29c), [fd81767](https://github.com/Costben/BiliCO/commit/fd81767ac691ed3dd3b7cafefd53a78bd7865435), [444abe3](https://github.com/Costben/BiliCO/commit/444abe3c1fc78e532ac668ac28c1f61f63ee7941)）\n- 修复合集视频自动连播与列表循环无效并修正文案、修复横屏更多子菜单返回位置偏移、修复搜索卡片空白与用户页视频点击无响应（[ae25907](https://github.com/Costben/BiliCO/commit/ae259078e626ef198997989c231988ada8cec146), [963c0bb](https://github.com/Costben/BiliCO/commit/963c0bbe1844be31ef8422ff5f12067d2cc97dcd), [128fae0](https://github.com/Costben/BiliCO/commit/128fae094b0e17255575d37bd7061a02367b1b3a), [c3afe09](https://github.com/Costben/BiliCO/commit/c3afe096cbcdc5657a4b6769b040e4712f0b8243)）\n- 修复历史记录进入/返回刷新不及时及从历史记录播视频刷新率偏高问题，修复扫码登录无法获取二维码，并放大双端应用图标主体占比（[4ef18ed](https://github.com/Costben/BiliCO/commit/4ef18ed6cc140361b3f1b35b7368bbedffbcb1cd), [0146332](https://github.com/Costben/BiliCO/commit/01463324334b96fd9b9a22273cbcd1c128a2b32f), [c0ef807](https://github.com/Costben/BiliCO/commit/c0ef807147d8c3fe820927a90fc956457e22e15b), [faf958f](https://github.com/Costben/BiliCO/commit/faf958fa9af83cb095c03ac895dfdcbac4b412b3)）",
-          "downloadURL": "https://github.com/Costben/BiliCO/releases/download/v0.4.0/BiliCO-ios-unsigned.ipa",
-          "size": 25538990,
-          "minOSVersion": "17.0"
-        }
-      ],
-      "version": "0.4.0",
-      "buildVersion": "138",
-      "versionDate": "2026-11-26T15:24:27Z",
-      "versionDescription": "- 合并 Android 与 iOS 为统一多端工程并发布首个 iOS 正式版，接入原生画中画、灵动岛与锁屏播控，支持非画中画退后台持续播音及本地离线缓存播放（[708fd21](https://github.com/Costben/BiliCO/commit/708fd21ce4a4200aed070add07247b46899a45f9), [6518742](https://github.com/Costben/BiliCO/commit/6518742ebe9e9d44ffa262bf94b3d73082a8f7a0), [82053e9](https://github.com/Costben/BiliCO/commit/82053e9a30048e77c206d412749f6c4c36dbcb11), [18f4386](https://github.com/Costben/BiliCO/commit/18f438610ebec7cc2518a838d210256fd73f0e73)）\n- 新增定时关闭与详情页自动播放顶栏开关，支持视频与番剧详情页标题长按选中复制，并放宽竖屏全屏顶栏设置与菜单显示高度（[fac08c5](https://github.com/Costben/BiliCO/commit/fac08c5b8765738f57b82d19ef362f59411a5350), [f890c9d](https://github.com/Costben/BiliCO/commit/f890c9d127441549bbbcc044ad9ce40971aea40d), [700d57d](https://github.com/Costben/BiliCO/commit/700d57de204dee6b3b1de31cfd71b2b6cd3ca88e), [7300fcb](https://github.com/Costben/BiliCO/commit/7300fcb703eb96d9c1666ec45fe52f2de9767419)）\n- 优化竖屏视频上下拖动与播放期间简介/评论区滚动流畅度，修复缩回融合球越界与冷启动卡顿、返回动画期间画面提前黑屏及竖屏退全屏底部黑边闪现（[cd61dd0](https://github.com/Costben/BiliCO/commit/cd61dd01dc257cfa57169d793f6e9bf75a55a2f2), [8b81a38](https://github.com/Costben/BiliCO/commit/8b81a38230984fd5e4b17cc7dc810f546d815832), [3bc197c](https://github.com/Costben/BiliCO/commit/3bc197ce055f1d15d94be297b3b5579a7589e29c), [fd81767](https://github.com/Costben/BiliCO/commit/fd81767ac691ed3dd3b7cafefd53a78bd7865435), [444abe3](https://github.com/Costben/BiliCO/commit/444abe3c1fc78e532ac668ac28c1f61f63ee7941)）\n- 修复合集视频自动连播与列表循环无效并修正文案、修复横屏更多子菜单返回位置偏移、修复搜索卡片空白与用户页视频点击无响应（[ae25907](https://github.com/Costben/BiliCO/commit/ae259078e626ef198997989c231988ada8cec146), [963c0bb](https://github.com/Costben/BiliCO/commit/963c0bbe1844be31ef8422ff5f12067d2cc97dcd), [128fae0](https://github.com/Costben/BiliCO/commit/128fae094b0e17255575d37bd7061a02367b1b3a), [c3afe09](https://github.com/Costben/BiliCO/commit/c3afe096cbcdc5657a4b6769b040e4712f0b8243)）\n- 修复历史记录进入/返回刷新不及时及从历史记录播视频刷新率偏高问题，修复扫码登录无法获取二维码，并放大双端应用图标主体占比（[4ef18ed](https://github.com/Costben/BiliCO/commit/4ef18ed6cc140361b3f1b35b7368bbedffbcb1cd), [0146332](https://github.com/Costben/BiliCO/commit/01463324334b96fd9b9a22273cbcd1c128a2b32f), [c0ef807](https://github.com/Costben/BiliCO/commit/c0ef807147d8c3fe820927a90fc956457e22e15b), [faf958f](https://github.com/Costben/BiliCO/commit/faf958fa9af83cb095c03ac895dfdcbac4b412b3)）",
-      "downloadURL": "https://github.com/Costben/BiliCO/releases/download/v0.4.0/BiliCO-ios-unsigned.ipa",
-      "size": 25538990
-    }
-  ],
+  "sourceURL": "https://raw.githubusercontent.com/gangxiaoji/BiliCO/main/apps.json",
+  "apps": [],
   "news": []
 }
