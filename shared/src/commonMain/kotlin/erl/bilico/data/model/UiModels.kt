@@ -411,6 +411,8 @@ data class DynamicItemUi(
     val chargeLocked: Boolean = false,
     val locked: DynamicLockedUi? = null,
     val pendingLocked: Boolean = false,
+    /** API 原始动态分类（如 DYNAMIC_TYPE_AV / PGC / ARTICLE），供本地筛选使用。 */
+    val dynamicType: String = "",
 )
 
 /** 动态正文富文本节点类型，保留抽奖、网页、视频、艾特、话题等跳转语义。 */

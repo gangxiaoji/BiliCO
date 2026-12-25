@@ -123,6 +123,7 @@ private val AvatarSize = 32.dp
 
 /** 底栏双击判定窗口，和系统双击超时一致。 */
 private const val BottomBarDoubleTapMillis = 300L
+private const val BottomNavigationWidthFraction = 0.75f
 
 /** 顶栏左上角的账号头像；未登录时退回一个中性图标。 */
 @Composable
@@ -541,7 +542,7 @@ internal fun FloatingBottomBar(
         if (orbOrigin != null) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth(BottomNavigationWidthFraction)
                     .heightIn(min = BottomFloatingNavigationBarDefaults.MinHeightWithoutPaddingVertical)
                     .padding(horizontal = BottomFloatingAccessoryNavigationBarDefaults.PaddingHorizontal),
                 contentAlignment = Alignment.CenterEnd,
@@ -566,6 +567,7 @@ internal fun FloatingBottomBar(
             contentAlignment = Alignment.BottomCenter,
         ) {
             BottomFloatingAccessoryNavigationBar(
+                modifier = Modifier.fillMaxWidth(BottomNavigationWidthFraction),
                 startAccessoryVisible = leftOrbVisible,
                 endAccessoryVisible = orbVisible,
                 startAccessory = {

@@ -159,7 +159,7 @@ class DynamicViewModel(
 
     fun loadMore() {
         val current = _state.value
-        if (inFlight || current.isEnd || current.items.isEmpty()) return
+        if (inFlight || current.isEnd || (current.items.isEmpty() && current.filter != DynamicFeedType.UP)) return
         _state.update { it.copy(isLoadingMore = true) }
         load(firstPage = false)
     }
@@ -188,6 +188,7 @@ class DynamicViewModel(
                     if (requestGeneration != generation) return@onSuccess
                     offset = page.offset
                     baseline = page.baseline
+                    val pageItems = applyLikeOverrides(page.items).filter(requestType::includes)
                     // 刷新会把整页换成没补过图的原始数据，「补过哪些」的记录要一起清掉，
                     // 否则同一批编号第二次就被当成已处理，图片又退回一张封面加占位。
                     if (firstPage) {
@@ -195,7 +196,6 @@ class DynamicViewModel(
                     }
                     _state.update { current ->
                         val oldItems = current.items
-                        val pageItems = applyLikeOverrides(page.items)
                         if (firstPage) {
                             if (oldItems.isEmpty()) {
                                 offset = page.offset
@@ -207,7 +207,7 @@ class DynamicViewModel(
                                     isInitialLoading = false,
                                     isRefreshing = false,
                                     isLoadingMore = false,
-                                    isEnd = !page.hasMore || page.items.isEmpty(),
+                                    isEnd = !page.hasMore || (pageItems.isEmpty() && requestType != DynamicFeedType.UP),
                                 )
                             } else {
                                 // 刷新不清空列表：只把这次真正新增的动态叠到最前面，
@@ -249,11 +249,11 @@ class DynamicViewModel(
                                 isInitialLoading = false,
                                 isRefreshing = false,
                                 isLoadingMore = false,
-                                isEnd = !page.hasMore || page.items.isEmpty(),
+                                isEnd = !page.hasMore || (pageItems.isEmpty() && requestType != DynamicFeedType.UP),
                             )
                         }
                     }
-                    enricher.enrich(page.items)
+                    enricher.enrich(pageItems)
                 }
                 .onFailure { error ->
                     if (requestGeneration != generation) return@onFailure

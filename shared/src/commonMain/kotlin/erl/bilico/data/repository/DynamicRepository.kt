@@ -52,6 +52,27 @@ import erl.bilico.platform.SynchronizedMap
 enum class DynamicFeedType(val apiValue: String) {
     ALL("all"),
     VIDEO("video"),
+    PGC("pgc"),
+    ARTICLE("article"),
+    /** API 没有独立的 UP 类型；取全部后按原始动态 type 在本地筛选。 */
+    UP("all");
+
+    fun includes(item: DynamicItemUi): Boolean {
+        val type = item.dynamicType.uppercase()
+        return when (this) {
+            ALL -> true
+            VIDEO -> type in VIDEO_TYPES
+            PGC -> type == PGC_TYPE
+            ARTICLE -> type == ARTICLE_TYPE
+            UP -> type !in VIDEO_TYPES && type != PGC_TYPE && type != ARTICLE_TYPE
+        }
+    }
+
+    private companion object {
+        val VIDEO_TYPES = setOf("DYNAMIC_TYPE_AV", "DYNAMIC_TYPE_UGC_SEASON")
+        const val PGC_TYPE = "DYNAMIC_TYPE_PGC"
+        const val ARTICLE_TYPE = "DYNAMIC_TYPE_ARTICLE"
+    }
 }
 
 data class DynamicFeedPage(
@@ -492,6 +513,7 @@ class DynamicRepository(
             // 前缀区分转发层级，避免同一条动态在不同层级撞 key；dynamicId 留给详情页用。
             id = "$depth:${selfId.ifBlank { fallbackId }}",
             dynamicId = selfId,
+            dynamicType = type,
             kind = kind,
             authorMid = resolvedAuthorMid, authorName = author?.name.orEmpty(),
             authorFace = Formatters.normalizeImageUrl(author?.face),

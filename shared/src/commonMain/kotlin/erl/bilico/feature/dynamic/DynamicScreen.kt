@@ -64,6 +64,7 @@ import erl.bilico.data.model.DynamicVideoCard
 import erl.bilico.data.repository.DynamicFeedType
 import erl.bilico.di.AppContainer
 import erl.bilico.feature.comment.CommentComposerSheet
+import erl.bilico.feature.feed.feedSegmentRowHeight
 import erl.bilico.ui.ExpandOrigin
 import erl.bilico.ui.LocalImageOriginRowKey
 import erl.bilico.ui.LocalImageOriginScope
@@ -103,11 +104,17 @@ import kotlinx.coroutines.launch
 class DynamicScrollStates(
     val all: LazyStaggeredGridState,
     val video: LazyStaggeredGridState,
+    val pgc: LazyStaggeredGridState,
+    val article: LazyStaggeredGridState,
+    val up: LazyStaggeredGridState,
     val live: LazyGridState,
 ) {
     internal fun scrollPxFor(filter: DynamicFilter): Float = when (filter) {
         DynamicFilter.ALL -> all.topBarScrollPx()
         DynamicFilter.VIDEO -> video.topBarScrollPx()
+        DynamicFilter.PGC -> pgc.topBarScrollPx()
+        DynamicFilter.ARTICLE -> article.topBarScrollPx()
+        DynamicFilter.UP -> up.topBarScrollPx()
         DynamicFilter.LIVE -> live.topBarScrollPx()
     }
 }
@@ -116,8 +123,13 @@ class DynamicScrollStates(
 fun rememberDynamicScrollStates(): DynamicScrollStates {
     val all = rememberLazyStaggeredGridState()
     val video = rememberLazyStaggeredGridState()
+    val pgc = rememberLazyStaggeredGridState()
+    val article = rememberLazyStaggeredGridState()
+    val up = rememberLazyStaggeredGridState()
     val live = rememberLazyGridState()
-    return remember(all, video, live) { DynamicScrollStates(all, video, live) }
+    return remember(all, video, pgc, article, up, live) {
+        DynamicScrollStates(all, video, pgc, article, up, live)
+    }
 }
 
 @Composable
@@ -172,7 +184,7 @@ fun DynamicScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = topInset + 8.dp, bottom = 66.dp + navBottomPadding()),
+                .padding(top = topInset + feedSegmentRowHeight() + 8.dp, bottom = 66.dp + navBottomPadding()),
             contentAlignment = Alignment.Center,
         ) {
             EmptyState(
@@ -205,6 +217,9 @@ fun DynamicScreen(
     val activeScrollState = when (activeFilter) {
         DynamicFilter.ALL -> scrollStates.all
         DynamicFilter.VIDEO -> scrollStates.video
+        DynamicFilter.PGC -> scrollStates.pgc
+        DynamicFilter.ARTICLE -> scrollStates.article
+        DynamicFilter.UP -> scrollStates.up
         else -> null
     }
     PinchColumnsContainer(
@@ -242,9 +257,24 @@ fun DynamicScreen(
                     onUserClick = { onFollowingSelection(it) },
                 )
 
-                DynamicFilter.ALL, DynamicFilter.VIDEO -> {
-                    val type = if (filter == DynamicFilter.ALL) DynamicFeedType.ALL else DynamicFeedType.VIDEO
-                    val tabListState = if (filter == DynamicFilter.ALL) scrollStates.all else scrollStates.video
+                DynamicFilter.ALL, DynamicFilter.VIDEO, DynamicFilter.PGC,
+                DynamicFilter.ARTICLE, DynamicFilter.UP -> {
+                    val type = when (filter) {
+                        DynamicFilter.ALL -> DynamicFeedType.ALL
+                        DynamicFilter.VIDEO -> DynamicFeedType.VIDEO
+                        DynamicFilter.PGC -> DynamicFeedType.PGC
+                        DynamicFilter.ARTICLE -> DynamicFeedType.ARTICLE
+                        DynamicFilter.UP -> DynamicFeedType.UP
+                        DynamicFilter.LIVE -> DynamicFeedType.ALL
+                    }
+                    val tabListState = when (filter) {
+                        DynamicFilter.ALL -> scrollStates.all
+                        DynamicFilter.VIDEO -> scrollStates.video
+                        DynamicFilter.PGC -> scrollStates.pgc
+                        DynamicFilter.ARTICLE -> scrollStates.article
+                        DynamicFilter.UP -> scrollStates.up
+                        DynamicFilter.LIVE -> scrollStates.all
+                    }
                     // 每个筛选一份自己的列表：滑到对面那页时内容已经加载好，不会先空一下再重新拉。
                     val viewModel: DynamicViewModel = viewModel(
                         key = "dynamic-${type.name}-${selectedAuthorMid ?: "all"}",
@@ -411,7 +441,8 @@ private fun DynamicContent(
     val scope = rememberCoroutineScope()
     val pullState = rememberFullPagePullToRefreshState()
     val titleHeightPx = with(LocalDensity.current) { TitleRowHeight.toPx() }
-    val segmentTop = topInset + 8.dp
+    val pullTop = topInset + feedSegmentRowHeight()
+    val segmentTop = pullTop + 8.dp
 
     // 刷新结果不直接换上：旧列表原地淡出，看不见时换成新批次并回到第一条，再淡入。
     // 这样不会先在顶上冒出拼接占位、再从中间闪回顶部。
@@ -524,7 +555,7 @@ private fun DynamicContent(
             },
             modifier = Modifier.fillMaxSize(),
             state = pullState,
-            contentPadding = PaddingValues(top = topInset + 8.dp),
+            contentPadding = PaddingValues(top = pullTop),
             colors = fullPagePullToRefreshColors(backgroundColor = pageContainerColor()),
             refreshTexts = FullPageRefreshTexts,
         ) {
@@ -603,6 +634,17 @@ private fun DynamicContent(
                                 ErrorState(state.error.orEmpty()) {
                                     scope.launch { viewModel.refresh() }
                                 }
+                            } else if (state.filter == DynamicFeedType.UP && !state.isEnd) {
+                                EmptyState(
+                                    text = "这一页没有 UP 动态",
+                                    action = {
+                                        if (state.isLoadingMore) {
+                                            LoadingState(verticalPadding = 0.dp, compact = true)
+                                        } else {
+                                            TextButton(text = "加载更早动态", onClick = viewModel::loadMore)
+                                        }
+                                    },
+                                )
                             } else {
                                 EmptyState("暂时没有动态")
                             }
@@ -702,11 +744,15 @@ private fun DynamicContent(
     }
 }
 
-/** 动态页只展示关注动态流；用户横条负责聚焦到单个 UP。 */
-internal enum class DynamicFilter { ALL, VIDEO, LIVE }
+/** 动态页分类；LIVE 保留为旧页状态兼容项，不再显示在分类栏。 */
+internal enum class DynamicFilter { ALL, VIDEO, PGC, ARTICLE, UP, LIVE }
 
 internal val DynamicFilters = listOf(
     DynamicFilter.ALL to "全部",
+    DynamicFilter.VIDEO to "投稿",
+    DynamicFilter.PGC to "番剧",
+    DynamicFilter.ARTICLE to "专栏",
+    DynamicFilter.UP to "UP",
 )
 
 @Composable

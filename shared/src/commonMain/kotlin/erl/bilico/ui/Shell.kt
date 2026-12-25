@@ -274,7 +274,9 @@ fun MainShell(nav: NavState, container: AppContainer) {
     val pageDensity = LocalDensity.current
     val titleHeightPx = with(pageDensity) { TitleRowHeight.toPx() }
     val feedHasTwoRow = feedTabs.size > 1 && !singleRowFeedTopBar
-    val currentTabHasTwoRow = tab == 0 && feedHasTwoRow
+    val dynamicNeedsTwoRow = true
+    val hasTwoRowTopBar = feedHasTwoRow || dynamicNeedsTwoRow
+    val currentTabHasTwoRow = (tab == 0 && feedHasTwoRow) || (tab == 1 && dynamicNeedsTwoRow)
     val feedCollapsedFraction: () -> Float = {
         if (searchExpanded || !feedHasTwoRow) 0f else (feedCollapse / titleHeightPx).coerceIn(0f, 1f)
     }
@@ -285,7 +287,7 @@ fun MainShell(nav: NavState, container: AppContainer) {
     var wasSearchExpanded by remember { mutableStateOf(searchExpanded) }
     var previousTab by remember { mutableIntStateOf(tab) }
     var previousTabHadTwoRow by remember { mutableStateOf(currentTabHasTwoRow) }
-    LaunchedEffect(tab, searchExpanded, feedHasTwoRow, account != null, titleHeightPx) {
+    LaunchedEffect(tab, searchExpanded, feedHasTwoRow, dynamicNeedsTwoRow, account != null, titleHeightPx) {
         val tabChanged = previousTab != tab
         val cameFromTwoRow = previousTabHadTwoRow
         previousTab = tab
@@ -294,7 +296,7 @@ fun MainShell(nav: NavState, container: AppContainer) {
         wasSearchExpanded = searchExpanded
         var firstEmission = true
         snapshotFlow {
-            if (!feedHasTwoRow) {
+            if (!hasTwoRowTopBar) {
                 (dynamicCollapse / titleHeightPx).coerceIn(0f, 1f)
             } else if (tab == 0 && searchExpanded) {
                 0f
