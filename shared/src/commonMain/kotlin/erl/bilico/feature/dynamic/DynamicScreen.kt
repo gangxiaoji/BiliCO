@@ -537,11 +537,13 @@ private fun DynamicContent(
             listState.animateScrollToItem(0)
         },
         onStartRefresh = { minSpin, postBarrier, barrier ->
+            onAllFollowingClick()
             followingViewModel.refresh()
             viewModel.refresh(
                 minimumSpinMillis = minSpin,
                 minAfterBarrierMillis = postBarrier,
                 waitBeforeCommit = barrier,
+                resetAuthorFilter = true,
             )
         },
     )
@@ -570,11 +572,13 @@ private fun DynamicContent(
         BiliFullPagePullToRefresh(
             isRefreshing = state.isRefreshing,
             onRefreshWithBarrier = { minSpin, postBarrier, barrier ->
+                onAllFollowingClick()
                 followingViewModel.refresh()
                 viewModel.refresh(
                     minimumSpinMillis = minSpin,
                     minAfterBarrierMillis = postBarrier,
                     waitBeforeCommit = barrier,
+                    resetAuthorFilter = true,
                 )
             },
             modifier = Modifier.fillMaxSize(),
@@ -656,9 +660,10 @@ private fun DynamicContent(
                         item(key = "state", span = StaggeredGridItemSpan.FullLine) {
                             if (state.error != null) {
                                 ErrorState(state.error.orEmpty()) {
+                                    onAllFollowingClick()
                                     scope.launch {
                                         followingViewModel.refresh()
-                                        viewModel.refresh()
+                                        viewModel.refresh(resetAuthorFilter = true)
                                     }
                                 }
                             } else if (state.filter == DynamicFeedType.UP && !state.isEnd) {
@@ -724,8 +729,9 @@ private fun DynamicContent(
                         item(key = RefreshDividerKey, span = StaggeredGridItemSpan.FullLine) {
                             RefreshDivider(
                                 onBackToTop = {
+                                    onAllFollowingClick()
                                     followingViewModel.refresh()
-                                    viewModel.refresh()
+                                    viewModel.refresh(resetAuthorFilter = true)
                                     scope.launch { listState.animateScrollToItem(0) }
                                 },
                             )

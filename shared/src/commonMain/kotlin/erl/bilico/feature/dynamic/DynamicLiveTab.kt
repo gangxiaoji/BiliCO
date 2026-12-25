@@ -143,6 +143,7 @@ internal fun DynamicLiveTab(
             gridState.animateScrollToItem(0)
         },
         onStartRefresh = { minSpin, postBarrier, barrier ->
+            onAllClick()
             followingViewModel.refresh()
             viewModel.refresh(
                 minimumSpinMillis = minSpin,
@@ -161,6 +162,7 @@ internal fun DynamicLiveTab(
             if (gridState.firstVisibleItemIndex > 0) {
                 scope.launch { gridState.scrollToItem(0) }
             }
+            onAllClick()
             followingViewModel.refresh()
             viewModel.refresh(
                 minimumSpinMillis = minSpin,
@@ -242,6 +244,7 @@ internal fun DynamicLiveTab(
                         Box(Modifier.fillMaxWidth()) {
                             if (state.error != null) {
                                 ErrorState(state.error.orEmpty()) {
+                                    onAllClick()
                                     scope.launch {
                                         followingViewModel.refresh()
                                         viewModel.refresh()

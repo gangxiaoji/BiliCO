@@ -173,10 +173,33 @@ class DynamicViewModel(
         minimumSpinMillis: Long = 0L,
         minAfterBarrierMillis: Long = 0L,
         waitBeforeCommit: (suspend () -> Long?)? = null,
+        resetAuthorFilter: Boolean = false,
     ) {
         // 下拉刷新只认 isRefreshing 的「升起 → 落下」：列表为空或已有请求在路上也得升起来，
         // 否则刷新球等不到落下的信号会一直转。空列表时保留原来的空态 / 错误态，不再换成整页加载。
-        _state.update { it.copy(isInitialLoading = false, isRefreshing = true) }
+        if (resetAuthorFilter && authorMid != null) {
+            authorMid = null
+            generation++
+            enricher.reset()
+            inFlight = false
+            offset = ""
+            baseline = ""
+            _state.update {
+                it.copy(
+                    authorMid = null,
+                    items = emptyList(),
+                    isInitialLoading = false,
+                    isRefreshing = true,
+                    isLoadingMore = false,
+                    isEnd = false,
+                    error = null,
+                    refreshInsertedCount = 0,
+                    refreshSerial = 0,
+                )
+            }
+        } else {
+            _state.update { it.copy(isInitialLoading = false, isRefreshing = true) }
+        }
         if (inFlight) return
         _state.update { it.copy(error = null) }
         load(
