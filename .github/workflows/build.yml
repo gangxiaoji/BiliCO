@@ -1,34 +1,20 @@
-name: Build Android & iOS
+name: Build Android APK
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
     paths-ignore:
       - "README.md"
       - "LICENSE"
       - "AGENTS.md"
       - ".github/ISSUE_TEMPLATE/**"
-      - "apps.json"
-      - "apps-pre.json"
   pull_request:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      backfill_tags:
-        description: "Comma-separated release tags to backfill IPA from existing CI runs"
-        required: false
-        default: ""
-        type: string
-      build_ios_release:
-        description: "Build full iOS Release IPA (ignored when backfill_tags is set)"
-        required: false
-        default: false
-        type: boolean
 
 concurrency:
-  group: build-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }}
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   COUI_REPO: Costben/coui17
@@ -37,9 +23,10 @@ env:
 jobs:
   android:
     name: Android APK
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.backfill_tags == '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
+    permissions:
+      contents: read
     steps:
       - name: Checkout BiliCO
         uses: actions/checkout@v7
@@ -113,6 +100,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          umask 077
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             for name in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
               if [ -z "${!name:-}" ]; then
@@ -133,7 +121,7 @@ jobs:
             echo "::notice::Pull request validation only; using the debug signing fallback for its non-release artifact."
           fi
 
-      - name: Assemble Android Release APK
+      - name: Assemble and verify Android Release APK
         working-directory: BiliCO
         run: |
           chmod +x gradlew
@@ -143,7 +131,14 @@ jobs:
           test -n "$APK_FILE"
           BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
           "$BUILD_TOOLS/aapt" dump badging "$APK_FILE" | grep -F "package: name='erl.bilico.gangxiaoji'" >/dev/null
-          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK_FILE"
+          APK_CERT_SHA256=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK_FILE" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { print tolower($2); exit }' | tr -d ':[:space:]')
+          test -n "$APK_CERT_SHA256"
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] && [ "$APK_CERT_SHA256" != "06e6c39e720d874566130d69da9ed59b13565f437bc5c09de54a3495dd87e112" ]; then
+            echo "::error::APK signing certificate does not match the dedicated gangxiaoji/BiliCO release key."
+            exit 1
+          fi
+          "$BUILD_TOOLS/apksigner" verify "$APK_FILE"
+          printf 'Verified Android package: erl.bilico.gangxiaoji\nVerified signing certificate SHA-256: %s\n' "$APK_CERT_SHA256"
           cp "$APK_FILE" dist/BiliCO-android-release.apk
           ls -lh dist/BiliCO-android-release.apk
 
@@ -153,309 +148,3 @@ jobs:
           name: BiliCO-android-release
           path: BiliCO/dist/BiliCO-android-release.apk
           if-no-files-found: error
-
-  ios-check:
-    name: iOS Compile Check
-    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.backfill_tags == '' && !inputs.build_ios_release) }}
-    runs-on: macos-15-intel
-    timeout-minutes: 40
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout BiliCO
-        uses: actions/checkout@v7
-        with:
-          path: BiliCO
-
-      - name: Checkout COUI 17
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ env.COUI_REPO }}
-          ref: ${{ env.COUI_REF }}
-          path: coui
-
-      - name: Setup JDK 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: zulu
-          java-version: "21"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Show Xcode environment
-        run: |
-          sysctl hw.ncpu hw.memsize
-          xcodebuild -version
-          xcodebuild -showsdks
-
-      - name: Build & stage local COUI 17 (iOS arm64)
-        working-directory: coui
-        run: |
-          sed -i '' 's|mirrors.cloud.tencent.com/gradle/|services.gradle.org/distributions/|g' gradle/wrapper/gradle-wrapper.properties
-          chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace --no-configuration-cache \
-            -ProllingSnapshot -x dokkaGenerate \
-            :coui-core:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-core:publishIosArm64PublicationToLocalRepository \
-            :coui-shader:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-shader:publishIosArm64PublicationToLocalRepository \
-            :coui-blur:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-blur:publishIosArm64PublicationToLocalRepository \
-            :coui-squircle:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-squircle:publishIosArm64PublicationToLocalRepository \
-            :coui-ui:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-ui:publishIosArm64PublicationToLocalRepository \
-            :coui-icons:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-icons:publishIosArm64PublicationToLocalRepository \
-            :coui-preference:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-preference:publishIosArm64PublicationToLocalRepository
-
-      - name: Configure Gradle memory for CI
-        working-directory: BiliCO
-        run: |
-          {
-            echo ""
-            echo "org.gradle.daemon=false"
-            echo "org.gradle.console=plain"
-            echo "org.gradle.configuration-cache=false"
-            echo "org.gradle.workers.max=2"
-            echo "org.gradle.jvmargs=-Xmx6g -XX:+UseG1GC -XX:G1PeriodicGCInterval=15000 -Dfile.encoding=UTF-8"
-            echo "kotlin.daemon.jvmargs=-Xmx1536m -XX:+UseG1GC -Dfile.encoding=UTF-8"
-            echo "kotlin.native.jvmArgs=-Xmx6g -XX:+UseG1GC"
-          } >> gradle.properties
-
-      - name: Compile Kotlin iOS (arm64)
-        working-directory: BiliCO
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace :shared:compileKotlinIosArm64
-
-  ios:
-    name: iOS IPA
-    if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.backfill_tags == '' && inputs.build_ios_release == true) }}
-    runs-on: xcode-27
-    timeout-minutes: 90
-    permissions:
-      contents: write
-    outputs:
-      uploaded_release: ${{ steps.attach_ipa.outputs.uploaded }}
-    steps:
-      - name: Checkout BiliCO
-        uses: actions/checkout@v7
-        with:
-          path: BiliCO
-
-      - name: Checkout COUI 17
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ env.COUI_REPO }}
-          ref: ${{ env.COUI_REF }}
-          path: coui
-
-      - name: Setup JDK 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: zulu
-          java-version: "21"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Select Xcode 27.3
-        run: |
-          if [ -d /Applications/Xcode_27.3.app ]; then
-            sudo xcode-select -s /Applications/Xcode_27.3.app/Contents/Developer
-          elif [ -d /Applications/Xcode_27.3_Release_Candidate.app ]; then
-            sudo xcode-select -s /Applications/Xcode_27.3_Release_Candidate.app/Contents/Developer
-          else
-            echo "::error::Xcode 27.3 not found in /Applications"
-            ls -la /Applications | grep -i xcode || true
-            exit 1
-          fi
-
-      - name: Show Xcode environment
-        run: |
-          sysctl hw.ncpu hw.memsize
-          xcodebuild -version
-          xcodebuild -showsdks
-
-      - name: Accept Android SDK licenses
-        run: |
-          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          fi
-
-      - name: Build & stage local COUI 17 (iOS arm64)
-        working-directory: coui
-        run: |
-          sed -i '' 's|mirrors.cloud.tencent.com/gradle/|services.gradle.org/distributions/|g' gradle/wrapper/gradle-wrapper.properties
-          chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace --no-configuration-cache \
-            -ProllingSnapshot -x dokkaGenerate \
-            :coui-core:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-core:publishIosArm64PublicationToLocalRepository \
-            :coui-shader:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-shader:publishIosArm64PublicationToLocalRepository \
-            :coui-blur:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-blur:publishIosArm64PublicationToLocalRepository \
-            :coui-squircle:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-squircle:publishIosArm64PublicationToLocalRepository \
-            :coui-ui:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-ui:publishIosArm64PublicationToLocalRepository \
-            :coui-icons:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-icons:publishIosArm64PublicationToLocalRepository \
-            :coui-preference:publishKotlinMultiplatformPublicationToLocalRepository \
-            :coui-preference:publishIosArm64PublicationToLocalRepository
-
-      - name: Configure Gradle memory for CI
-        working-directory: BiliCO
-        run: |
-          {
-            echo ""
-            echo "org.gradle.daemon=false"
-            echo "org.gradle.console=plain"
-            echo "org.gradle.configuration-cache=false"
-            echo "org.gradle.workers.max=2"
-            echo "org.gradle.jvmargs=-Xmx6g -XX:+UseG1GC -XX:G1PeriodicGCInterval=15000 -Dfile.encoding=UTF-8"
-            echo "kotlin.daemon.jvmargs=-Xmx1536m -XX:+UseG1GC -Dfile.encoding=UTF-8"
-            echo "kotlin.native.jvmArgs=-Xmx6g -XX:+UseG1GC"
-          } >> gradle.properties
-
-      - name: Build iOS Release app & package unsigned IPA
-        working-directory: BiliCO
-        run: |
-          chmod +x gradlew
-          xcodebuild \
-            -project iosApp/iosApp.xcodeproj \
-            -scheme iosApp \
-            -configuration Release \
-            -sdk iphoneos \
-            -arch arm64 \
-            -derivedDataPath build/ios-derived \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM="" \
-            PROVISIONING_PROFILE_SPECIFIER="" \
-            build
-
-          APP_PATH="build/ios-derived/Build/Products/Release-iphoneos/BiliCO.app"
-          test -d "$APP_PATH"
-          echo "=== BiliCO.app contents ==="
-          ls -la "$APP_PATH"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" -c "Print :CFBundleVersion" -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist"
-
-          rm -rf build/ipa-staging dist
-          mkdir -p build/ipa-staging/Payload dist
-          OUT_IPA="$PWD/dist/BiliCO-ios-unsigned.ipa"
-          cp -R "$APP_PATH" build/ipa-staging/Payload/
-          (cd build/ipa-staging && zip -qry "$OUT_IPA" Payload)
-          ls -lh "$OUT_IPA"
-
-      - name: Upload iOS IPA artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: BiliCO-ios-unsigned
-          path: BiliCO/dist/BiliCO-ios-unsigned.ipa
-          if-no-files-found: error
-
-      - name: Attach IPA to matching GitHub Release
-        id: attach_ipa
-        if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
-        working-directory: BiliCO
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "uploaded=false" >> "$GITHUB_OUTPUT"
-          git fetch --tags --force origin
-          TAGS=$(git tag --points-at "$GITHUB_SHA" --list 'v*' || true)
-          if [ -z "$TAGS" ]; then
-            echo "No v* tag points to $GITHUB_SHA; skip Release upload."
-            exit 0
-          fi
-          while IFS= read -r TAG; do
-            [ -n "$TAG" ] || continue
-            if ! ASSET_NAMES=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null); then
-              echo "GitHub Release $TAG not found; skip."
-              continue
-            fi
-            if printf '%s\n' "$ASSET_NAMES" | grep -iq '\.ipa$'; then
-              echo "Release $TAG already contains an IPA asset; skip."
-              continue
-            fi
-            VERSION_NAME="${TAG#v}"
-            OUT_NAME="BiliCO-${VERSION_NAME}-unsigned.ipa"
-            cp dist/BiliCO-ios-unsigned.ipa "dist/${OUT_NAME}"
-            gh release upload "$TAG" "dist/${OUT_NAME}"
-            echo "uploaded=true" >> "$GITHUB_OUTPUT"
-            echo "Uploaded ${OUT_NAME} to Release ${TAG}"
-          done <<< "$TAGS"
-
-  backfill:
-    name: Backfill Release IPA
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill_tags != '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-      actions: read
-    outputs:
-      uploaded_release: ${{ steps.backfill_ipa.outputs.uploaded }}
-    steps:
-      - name: Checkout BiliCO
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Attach existing CI IPA artifacts to releases
-        id: backfill_ipa
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BACKFILL_TAGS: ${{ inputs.backfill_tags }}
-        run: |
-          echo "uploaded=false" >> "$GITHUB_OUTPUT"
-          git fetch --tags --force origin
-          IFS=',' read -ra TAG_LIST <<< "$BACKFILL_TAGS"
-          for RAW_TAG in "${TAG_LIST[@]}"; do
-            TAG=$(printf '%s' "$RAW_TAG" | xargs)
-            [ -n "$TAG" ] || continue
-            SHA=$(git rev-list -n 1 "$TAG" 2>/dev/null || true)
-            if [ -z "$SHA" ]; then
-              echo "Tag $TAG not found; skip."
-              continue
-            fi
-            if ! ASSET_NAMES=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null); then
-              echo "Release $TAG not found; skip."
-              continue
-            fi
-            if printf '%s\n' "$ASSET_NAMES" | grep -iq '\.ipa$'; then
-              echo "Release $TAG already contains an IPA asset; skip."
-              continue
-            fi
-            RUN_ID=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${SHA}&status=success&per_page=20" \
-              --jq '.workflow_runs[] | select(.name == "Build Android & iOS") | .id' | head -n 1 || true)
-            if [ -z "$RUN_ID" ]; then
-              echo "No successful workflow run found for $TAG ($SHA); skip."
-              continue
-            fi
-            rm -rf tmp_ipa
-            mkdir -p tmp_ipa
-            gh run download "$RUN_ID" -n BiliCO-ios-unsigned -D tmp_ipa
-            IPA_FILE=$(find tmp_ipa -maxdepth 3 -name '*.ipa' | head -n 1)
-            test -n "$IPA_FILE"
-            OUT_NAME="BiliCO-${TAG#v}-unsigned.ipa"
-            cp "$IPA_FILE" "tmp_ipa/${OUT_NAME}"
-            gh release upload "$TAG" "tmp_ipa/${OUT_NAME}"
-            echo "uploaded=true" >> "$GITHUB_OUTPUT"
-            echo "Uploaded ${OUT_NAME} to Release ${TAG}"
-          done
-
-  source:
-    name: Update AltStore Source
-    needs: [ios, backfill]
-    if: ${{ always() && (needs.ios.outputs.uploaded_release == 'true' || needs.backfill.outputs.uploaded_release == 'true') }}
-    permissions:
-      contents: write
-    uses: ./.github/workflows/altstore-source.yml
-    secrets: inherit

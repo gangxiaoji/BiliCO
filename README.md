@@ -23,6 +23,8 @@ Kotlin · Jetpack Compose · COUI
 
 **BiliCO**（Android 包名 `erl.bilico.gangxiaoji`）是基于 Jetpack Compose 与 [COUI 17](https://github.com/Costben/coui17) 构建的哔哩哔哩第三方客户端。本 fork 的 Android 包名与签名均独立于上游，可与上游版本并存安装；应用内更新指向本仓库 Releases。面向 **Android 8.0（API 26）+** 设备，追求轻量、低延迟响应与顺滑自然的原生级动效体验。
 
+**维护范围：** `gangxiaoji/BiliCO` 是 Android-only fork，仅维护 Android 客户端；不维护、不测试、不构建或发布 iOS 版本。
+
 ## ✨ 功能一览
 
 | 模块 | 主要特性 |
@@ -38,15 +40,6 @@ Kotlin · Jetpack Compose · COUI
 ## 📦 下载体验
 
 前往 [本仓库 Releases](https://github.com/gangxiaoji/BiliCO/releases) 下载最新 Android APK。Android 版应用内「设置 → 检查更新」也支持直接检测新版与预发布版本并完成下载安装。
-
-### iOS 软件源（SideStore / AltStore）
-
-在 SideStore 或 AltStore 中添加以下源地址即可直接安装与接收更新（IPA 来自本仓库 GitHub Releases）：
-
-- **正式版**：`https://raw.githubusercontent.com/Costben/BiliCO/main/apps.json`
-- **预览版（含 `-pre`）**：`https://raw.githubusercontent.com/Costben/BiliCO/main/apps-pre.json`
-
-> `raw.githubusercontent.com` 存在约 5 分钟的 CDN 缓存；新版本刚发布时若暂未看到更新或短暂提示 404，稍等几分钟再刷新即可。
 
 ## 💬 交流与反馈
 
