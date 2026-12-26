@@ -96,6 +96,8 @@ import erl.bilico.data.settings.SettingsKeys.KEY_SUPER_RESOLUTION_MODE
 import erl.bilico.data.settings.SettingsKeys.KEY_RETURN_BOUNCE
 import erl.bilico.data.settings.SettingsKeys.KEY_RELATED_VIDEO_CARD_FRAME
 import erl.bilico.data.settings.SettingsKeys.KEY_SEARCH_HISTORY
+import erl.bilico.data.settings.SettingsKeys.KEY_TOY_FAVORITES
+import erl.bilico.data.settings.SettingsKeys.KEY_TOY_HISTORY
 import erl.bilico.data.settings.SettingsKeys.KEY_SEARCH_HOT_GRID
 import erl.bilico.data.settings.SettingsKeys.KEY_SEARCH_RESULT_GRID
 import erl.bilico.data.settings.SettingsKeys.KEY_BACKUP_UNLOCKED
@@ -125,6 +127,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 internal enum class MeLandscapeSection(val id: String, val label: String) {
     WATCH_LATER("watch_later", "稍后再看"),
@@ -565,6 +570,12 @@ class SettingsRepository(
     private val _skippedUpdateVersion = MutableStateFlow("")
     val skippedUpdateVersion: StateFlow<String> = _skippedUpdateVersion.asStateFlow()
 
+    private val toyGameEntriesJson = Json { ignoreUnknownKeys = true }
+    private val _toyGameHistory = MutableStateFlow<List<ToyGameEntry>>(emptyList())
+    val toyGameHistory: StateFlow<List<ToyGameEntry>> = _toyGameHistory.asStateFlow()
+    private val _toyGameFavorites = MutableStateFlow<List<ToyGameEntry>>(emptyList())
+    val toyGameFavorites: StateFlow<List<ToyGameEntry>> = _toyGameFavorites.asStateFlow()
+
     init {
         scope.launch { loadFromStore() }
     }
@@ -632,6 +643,8 @@ class SettingsRepository(
             ?.filter { it.isNotBlank() }
             ?.take(HISTORY_LIMIT)
             .orEmpty()
+        _toyGameHistory.value = decodeToyGameEntries(prefs[KEY_TOY_HISTORY])
+        _toyGameFavorites.value = decodeToyGameEntries(prefs[KEY_TOY_FAVORITES])
         _searchHotGrid.value = prefs[KEY_SEARCH_HOT_GRID] ?: true
         _searchResultGrid.value = prefs[KEY_SEARCH_RESULT_GRID] ?: false
         val dm = DanmakuSettings(
@@ -1465,5 +1478,76 @@ class SettingsRepository(
     private fun persistHistory() {
         val encoded = _searchHistory.value.joinToString("\u0001")
         scope.launch { context.biliDataStore.edit { it[KEY_SEARCH_HISTORY] = encoded } }
+    }
+
+    fun recordToyVisit(url: String, title: String) {
+        if (!isToyGamePageUrl(url)) return
+        val resolvedTitle = title.trim().takeIf {
+            it.isNotBlank() && !it.startsWith("http") && !it.contains("bilibili.com/")
+        } ?: toyGameIdentity(url).substringAfterLast('/')
+        val entry = ToyGameEntry(url = url, title = resolvedTitle)
+        val nextHistory = recordToyGameVisit(_toyGameHistory.value, entry)
+        val identity = toyGameIdentity(url)
+        val nextFavorites = _toyGameFavorites.value.map { favorite ->
+            if (toyGameIdentity(favorite.url) == identity && favorite.title != resolvedTitle) {
+                favorite.copy(url = url, title = resolvedTitle)
+            } else {
+                favorite
+            }
+        }
+        if (nextHistory != _toyGameHistory.value || nextFavorites != _toyGameFavorites.value) {
+            _toyGameHistory.value = nextHistory
+            _toyGameFavorites.value = nextFavorites
+            persistToyGameLists()
+        }
+    }
+
+    fun toggleToyFavorite(entry: ToyGameEntry) {
+        val updated = toggleToyGameFavorite(_toyGameFavorites.value, entry)
+        if (updated == _toyGameFavorites.value) return
+        _toyGameFavorites.value = updated
+        persistToyGameLists()
+    }
+
+    fun removeToyHistory(url: String) {
+        val updated = removeToyGameEntry(_toyGameHistory.value, url)
+        if (updated == _toyGameHistory.value) return
+        _toyGameHistory.value = updated
+        persistToyGameLists()
+    }
+
+    fun clearToyHistory() {
+        if (_toyGameHistory.value.isEmpty()) return
+        _toyGameHistory.value = emptyList()
+        persistToyGameLists()
+    }
+
+    fun removeToyFavorite(url: String) {
+        val updated = removeToyGameEntry(_toyGameFavorites.value, url)
+        if (updated == _toyGameFavorites.value) return
+        _toyGameFavorites.value = updated
+        persistToyGameLists()
+    }
+
+    private fun decodeToyGameEntries(raw: String?): List<ToyGameEntry> = raw
+        ?.takeIf(String::isNotBlank)
+        ?.let { encoded ->
+            runCatching { toyGameEntriesJson.decodeFromString<List<ToyGameEntry>>(encoded) }
+                .getOrDefault(emptyList())
+        }
+        .orEmpty()
+        .filter { isToyGamePageUrl(it.url) }
+        .distinctBy { toyGameIdentity(it.url) }
+        .take(100)
+
+    private fun persistToyGameLists() {
+        scope.launch {
+            val history = toyGameEntriesJson.encodeToString(_toyGameHistory.value)
+            val favorites = toyGameEntriesJson.encodeToString(_toyGameFavorites.value)
+            context.biliDataStore.edit {
+                it[KEY_TOY_HISTORY] = history
+                it[KEY_TOY_FAVORITES] = favorites
+            }
+        }
     }
 }

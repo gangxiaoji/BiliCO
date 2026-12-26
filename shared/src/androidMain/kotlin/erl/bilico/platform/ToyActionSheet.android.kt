@@ -66,6 +66,44 @@ private data class ToyAuthorCard(
     val following: Boolean,
 )
 
+internal data class ToyTripleStateMerge(
+    val relation: VideoRelationData,
+    val addedLikes: Long,
+    val addedCoins: Int,
+    val addedFavorites: Long,
+)
+
+internal fun mergeToyTripleState(
+    previous: VideoRelationData,
+    refreshed: VideoRelationData?,
+    result: TripleData,
+): ToyTripleStateMerge {
+    val previousCoins = previous.coin.coerceIn(0, 2)
+    val readRelation = refreshed ?: previous
+    val addedLikes = if (result.like && !previous.like) 1L else 0L
+    val addedCoins = if (result.coin) {
+        result.multiply.coerceAtLeast(1).coerceAtMost((2 - previousCoins).coerceAtLeast(0))
+    } else {
+        0
+    }
+    val addedFavorites = if (result.fav && !previous.favorite) 1L else 0L
+
+    return ToyTripleStateMerge(
+        relation = readRelation.copy(
+            like = previous.like || readRelation.like || result.like,
+            coin = maxOf(
+                previousCoins,
+                readRelation.coin.coerceIn(0, 2),
+                previousCoins + addedCoins,
+            ),
+            favorite = previous.favorite || readRelation.favorite || result.fav,
+        ),
+        addedLikes = addedLikes,
+        addedCoins = addedCoins,
+        addedFavorites = addedFavorites,
+    )
+}
+
 @Composable
 internal fun ToyActionSheet(request: ToyActionRequest?, onDismiss: () -> Unit) {
     if (request == null) return
@@ -303,17 +341,50 @@ private fun ToyActionSheetContent(
                 }
                 val result: TripleData = response.data
                     ?: error("三连结果未确认：服务端未返回数据")
-                val refreshedRelation = fetchVideoRelation(current.aid)
-                applyVideoRelation(refreshedRelation)
+                val previousRelation = VideoRelationData(
+                    like = wasLiked,
+                    coin = oldCoined,
+                    favorite = wasFavorited,
+                )
+                val refreshedRelation = try {
+                    fetchVideoRelation(current.aid)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                val merged = mergeToyTripleState(previousRelation, refreshedRelation, result)
+                applyVideoRelation(merged.relation)
+                detail = detail?.let {
+                    it.copy(
+                        like = it.like + merged.addedLikes,
+                        coin = it.coin + merged.addedCoins,
+                        favorite = it.favorite + merged.addedFavorites,
+                    )
+                }
 
-                val likeResult = if (result.like) "成功" else "未成功"
+                val likeResult = when {
+                    result.like -> "成功"
+                    wasLiked -> "原已点赞"
+                    else -> "未成功"
+                }
                 val coinResult = when {
+                    !result.coin && oldCoined >= 2 -> "原已投满2枚"
                     !result.coin -> "未成功"
                     result.multiply > 0 -> "成功${result.multiply}枚"
                     else -> "接口标记成功，数量未返回"
                 }
-                val favoriteResult = if (result.fav) "成功" else "未成功"
-                feedback = "三连结果：点赞$likeResult；投币$coinResult；收藏$favoriteResult。当前关系已重新读取"
+                val favoriteResult = when {
+                    wasFavorited -> "原已收藏"
+                    result.fav -> "成功"
+                    else -> "未成功"
+                }
+                val relationMessage = if (refreshedRelation == null) {
+                    "；关系重读未完成，按钮状态按三连响应更新"
+                } else {
+                    "；按钮状态已更新"
+                }
+                feedback = "三连结果：点赞$likeResult；投币$coinResult；收藏$favoriteResult$relationMessage"
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

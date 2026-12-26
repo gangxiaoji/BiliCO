@@ -38,6 +38,8 @@ internal object SettingsKeys {
     val KEY_LINE_SWITCH_HINT = booleanPreferencesKey("playback_line_switch_hint")
     val KEY_FEED_SOURCE = intPreferencesKey("feed_source")
     val KEY_SEARCH_HISTORY = stringPreferencesKey("search_history")
+    val KEY_TOY_HISTORY = stringPreferencesKey("toy_game_history")
+    val KEY_TOY_FAVORITES = stringPreferencesKey("toy_game_favorites")
     val KEY_SEARCH_HOT_GRID = booleanPreferencesKey("search_hot_grid")
     val KEY_SEARCH_RESULT_GRID = booleanPreferencesKey("search_result_grid")
     val KEY_DANMAKU_ENABLED = booleanPreferencesKey("danmaku_enabled")
