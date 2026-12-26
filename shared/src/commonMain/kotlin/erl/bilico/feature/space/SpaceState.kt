@@ -8,9 +8,9 @@ import erl.bilico.data.model.SpaceProfile
 import erl.bilico.data.repository.SpaceLastPlayedVideo
 
 enum class SpaceTab(val title: String) {
+    DYNAMICS("动态"),
     VIDEOS("投稿"),
     SEASONS("合集"),
-    DYNAMICS("动态"),
     OPUS("图文"),
     LIKES("点赞"),
 }
@@ -26,7 +26,7 @@ enum class SpaceSort(
 
 data class SpaceUiState(
     val profile: SpaceProfile? = null,
-    val selectedTab: SpaceTab = SpaceTab.VIDEOS,
+    val selectedTab: SpaceTab = SpaceTab.DYNAMICS,
     val sortOrder: SpaceSort = SpaceSort.TIME,
     // 投稿
     val videos: List<LibraryVideo> = emptyList(),

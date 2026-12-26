@@ -175,7 +175,11 @@ data class HomeTopBarShortcutsLayout(
         const val MAX_LEFT = 1
         const val MAX_RIGHT = 3
         val DEFAULT_LEFT = HomeTopBarShortcut.AVATAR
-        val DEFAULT_RIGHT = listOf(HomeTopBarShortcut.SEARCH, HomeTopBarShortcut.MESSAGES)
+        val DEFAULT_RIGHT = listOf(
+            HomeTopBarShortcut.SEARCH,
+            HomeTopBarShortcut.HISTORY,
+            HomeTopBarShortcut.MESSAGES,
+        )
 
         fun parse(leftRaw: String?, rightRaw: String?): HomeTopBarShortcutsLayout {
             val parsedLeft = if (leftRaw == null) {
@@ -191,7 +195,18 @@ data class HomeTopBarShortcutsLayout(
                     .distinct()
                     .take(MAX_RIGHT)
             }
-            return HomeTopBarShortcutsLayout(left = parsedLeft, right = parsedRight).normalized()
+            val rightWithHistory = if (
+                HomeTopBarShortcut.MESSAGES in parsedRight &&
+                HomeTopBarShortcut.HISTORY !in parsedRight &&
+                parsedRight.size < MAX_RIGHT
+            ) {
+                parsedRight.toMutableList().apply {
+                    add(indexOf(HomeTopBarShortcut.MESSAGES), HomeTopBarShortcut.HISTORY)
+                }
+            } else {
+                parsedRight
+            }
+            return HomeTopBarShortcutsLayout(left = parsedLeft, right = rightWithHistory).normalized()
         }
     }
 }

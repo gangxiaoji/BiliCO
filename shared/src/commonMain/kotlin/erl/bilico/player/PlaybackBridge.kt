@@ -355,6 +355,22 @@ private class PlaybackPlayerHolder(
 
 fun buildConfiguredBiliPlayer(context: PlatformContext): BiliPlayer = BiliPlayer(context)
 
+internal fun shouldRestorePlaybackAfterBackground(
+    platformSupportsRestore: Boolean,
+    pausedByLifecycle: Boolean,
+    sameSession: Boolean,
+    sameMedia: Boolean,
+    activeRoute: Boolean,
+    routeExiting: Boolean,
+    pipActive: Boolean,
+): Boolean = platformSupportsRestore &&
+    pausedByLifecycle &&
+    sameSession &&
+    sameMedia &&
+    activeRoute &&
+    !routeExiting &&
+    !pipActive
+
 @Composable
 fun BindPlaybackSession(
     player: BiliPlayer,
@@ -379,7 +395,9 @@ fun BindPlaybackSession(
     val inPipMode = LocalInPipMode.current
     val currentBackgroundPlay = rememberUpdatedState(backgroundPlay)
     val currentInPipMode = rememberUpdatedState(inPipMode)
+    val currentActiveSession = rememberUpdatedState(activeSession)
     val poppingOut = routeEntry?.exiting == true && !routeEntry.minimizingToOrb
+    val currentPoppingOut = rememberUpdatedState(poppingOut)
 
     LaunchedEffect(activeSession, player, title, subtitle, artworkUrl, isPlaying, backgroundPlay, effectiveAutoPip, poppingOut) {
         if (!activeSession || poppingOut) return@LaunchedEffect
@@ -397,17 +415,43 @@ fun BindPlaybackSession(
     }
 
     DisposableEffect(player, lifecycleOwner) {
+        var pausedByLifecycle = false
+        var pausedMediaId = ""
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                if (!PlaybackBridge.isOwner(sessionOwner)) return@LifecycleEventObserver
-                if (!currentInPipMode.value && !PlaybackBridge.isPlatformPipActive()) {
-                    if (currentBackgroundPlay.value && (player.isPlaying || player.playWhenReady)) {
-                        PlaybackBridge.onSessionPromote?.invoke()
-                    } else if (player.isPlaying) {
-                        player.pause()
-                        PlaybackBridge.onSessionStop?.invoke()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (!PlaybackBridge.isOwner(sessionOwner)) return@LifecycleEventObserver
+                    pausedByLifecycle = false
+                    pausedMediaId = ""
+                    if (!currentInPipMode.value && !PlaybackBridge.isPlatformPipActive()) {
+                        if (currentBackgroundPlay.value && (player.isPlaying || player.playWhenReady)) {
+                            PlaybackBridge.onSessionPromote?.invoke()
+                        } else if (player.isPlaying) {
+                            pausedByLifecycle = platformSupportsMediaPrewarm
+                            if (pausedByLifecycle) pausedMediaId = PlaybackBridge.activeMediaId
+                            player.pause()
+                            PlaybackBridge.onSessionStop?.invoke()
+                        }
                     }
                 }
+                Lifecycle.Event.ON_RESUME -> {
+                    val shouldRestore = shouldRestorePlaybackAfterBackground(
+                        platformSupportsRestore = platformSupportsMediaPrewarm,
+                        pausedByLifecycle = pausedByLifecycle,
+                        sameSession = PlaybackBridge.isOwner(sessionOwner) && PlaybackBridge.activePlayer === player,
+                        sameMedia = PlaybackBridge.activeMediaId == pausedMediaId,
+                        activeRoute = currentActiveSession.value,
+                        routeExiting = currentPoppingOut.value,
+                        pipActive = currentInPipMode.value || PlaybackBridge.isPlatformPipActive(),
+                    )
+                    pausedByLifecycle = false
+                    pausedMediaId = ""
+                    if (shouldRestore && !player.isPlaying && !player.playWhenReady) {
+                        player.play()
+                        PlaybackBridge.refreshSession(context)
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
