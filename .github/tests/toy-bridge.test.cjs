@@ -10,6 +10,10 @@ const sourcePath = path.resolve(
   '../../shared/src/androidMain/kotlin/erl/bilico/platform/PlatformWebView.android.kt',
 );
 const kotlinSource = fs.readFileSync(sourcePath, 'utf8');
+const inAppScreenSource = fs.readFileSync(path.resolve(
+  __dirname,
+  '../../shared/src/commonMain/kotlin/erl/bilico/ui/components/InAppWebScreen.kt',
+), 'utf8');
 const ACTION_TOKEN = 'per-toy-page-random-token';
 const scriptMatch = kotlinSource.match(
   /private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """([\s\S]*?)"""\.trimIndent\(\)/,
@@ -22,9 +26,87 @@ const bridgeScript = scriptMatch[1]
 assert.match(bridgeScript, /nativeBridge\.dispatchAction\(JSON\.stringify\(record\), nativeActionToken\)/);
 assert.doesNotMatch(bridgeScript, /console\.log\(prefix \+ JSON\.stringify\(record\)\)/,
   'native action payloads must not be forwarded through console.log');
+const squareShimMatch = inAppScreenSource.match(
+  /internal val BILI_TOY_SQUARE_LAUNCH_SHIM_JS = """([\s\S]*?)"""\.trimIndent\(\)/,
+);
+assert.ok(squareShimMatch, 'Toy square launch shim was not found');
+const squareShimScript = squareShimMatch[1]
+  .replace(/^\r?\n/, '')
+  .replace(/\r?\n\s*$/, '');
+assert.doesNotMatch(squareShimScript, /BiliToyAndroidActionBridge|dispatchAction|toy-sdk-rpc/,
+  'Toy square routing must not grant or invoke native Toy actions');
 
 const TOY_ORIGIN = 'https://www.bilibilitoy.com';
 const PAGE_ORIGIN = 'https://www.bilibili.com';
+
+function testToySquareOpenShimRoutingAndAllowlist() {
+  function runSquareShim({ origin = PAGE_ORIGIN, pathname = '/btoy/square/' } = {}) {
+    const originalOpenCalls = [];
+    const consoleLines = [];
+    const location = {
+      origin,
+      pathname,
+      _href: `${origin}${pathname}`,
+      get href() { return this._href; },
+      set href(value) { this._href = value; },
+    };
+    const window = {
+      open(...args) {
+        originalOpenCalls.push(args);
+        return { nativePopup: true };
+      },
+    };
+    vm.runInNewContext(squareShimScript, {
+      window,
+      location,
+      URL,
+      console: { log(line) { consoleLines.push(line); } },
+    }, { filename: 'BILI_TOY_SQUARE_LAUNCH_SHIM_JS' });
+    return { consoleLines, location, originalOpenCalls, window };
+  }
+
+  const official = runSquareShim();
+  assert.ok(official.window.__biliToySquareOpenShim, 'official square installs the guarded shim');
+  assert.ok(official.consoleLines.includes('BILI_TOY_SQUARE_DIAG:shim-installed'));
+  const routedWindow = official.window.open(
+    'https://www.bilibili.com/toy/hexroguelike/index.html?from=square',
+    '_blank',
+    'noopener,noreferrer',
+  );
+  assert.equal(routedWindow, official.window, 'redirected open returns a truthy window-like result');
+  assert.equal(
+    official.location.href,
+    'https://www.bilibili.com/toy/hexroguelike/index.html?from=square',
+    'official HTTPS Toy pages route into the current WebView',
+  );
+  assert.equal(official.originalOpenCalls.length, 0);
+  assert.ok(official.consoleLines.includes('BILI_TOY_SQUARE_DIAG:launch-routed'));
+
+  for (const [url, target] of [
+    ['https://evil.example/toy/game/index.html', '_blank'],
+    ['https://www.bilibili.com.evil.example/toy/game/index.html', '_blank'],
+    ['http://www.bilibili.com/toy/game/index.html', '_blank'],
+    ['https://www.bilibili.com:443/toy/game/index.html', '_blank'],
+    ['https://user@www.bilibili.com/toy/game/index.html', '_blank'],
+    ['https://www.bilibili.com/toy/', '_blank'],
+    ['https://www.bilibili.com/toy/game%2f..%2fvideo', '_blank'],
+    ['https://www.bilibili.com/video/BV1abCDef123', '_blank'],
+    ['javascript:alert(1)', '_blank'],
+    ['https://www.bilibili.com/toy/game/index.html', '_self'],
+  ]) {
+    const before = official.originalOpenCalls.length;
+    const result = official.window.open(url, target, 'noopener,noreferrer');
+    assert.equal(official.originalOpenCalls.length, before + 1, `non-allowlisted open delegates: ${url}`);
+    assert.equal(result.nativePopup, true);
+  }
+
+  const nonSquare = runSquareShim({ pathname: '/btoy/square-other/' });
+  assert.equal(nonSquare.window.__biliToySquareOpenShim, undefined,
+    'square sibling paths must not install the shim');
+  const untrustedPage = runSquareShim({ origin: 'https://evil.example' });
+  assert.equal(untrustedPage.window.__biliToySquareOpenShim, undefined,
+    'non-Bilibili pages must not install the shim');
+}
 
 function toPlainJson(value) {
   return JSON.parse(JSON.stringify(value));
@@ -480,6 +562,7 @@ function testNativeBridgeUnavailableAndTokenMismatch() {
 }
 
 testVideoNavigationAndTrustBoundaries();
+testToySquareOpenShimRoutingAndAllowlist();
 testJsbVideoNavigationAndTrustBoundaries();
 testAuthorRelationGatingAndForwarding();
 testAuthorPromptCanReopenAfterDismissal();

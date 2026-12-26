@@ -14,3 +14,22 @@ internal fun isBiliToyWebUrl(rawUrl: String): Boolean {
     val path = rawPath.substringBefore('?').substringBefore('#').trimEnd('/')
     return path == "/toy" || path.startsWith("/toy/")
 }
+
+/** Only expose Toy diagnostics and launch handling on Bilibili's official Toy square. */
+internal fun isBiliToySquareWebUrl(rawUrl: String): Boolean {
+    val normalized = rawUrl.trim().lowercase()
+    val schemeEnd = normalized.indexOf("://")
+    if (schemeEnd <= 0 || normalized.substring(0, schemeEnd) != "https") return false
+
+    val remainder = normalized.substring(schemeEnd + 3)
+    val authority = remainder.substringBefore('/')
+    if (authority != "www.bilibili.com") return false
+
+    val rawPath = if ('/' in remainder) "/${remainder.substringAfter('/')}" else "/"
+    val path = rawPath.substringBefore('?').substringBefore('#').trimEnd('/')
+    if ('\\' in path || path.contains("%2f") || path.contains("%5c") ||
+        path.contains("%2e") || path.contains("%25") ||
+        path.split('/').any { it == "." || it == ".." }
+    ) return false
+    return path == "/btoy/square" || path.startsWith("/btoy/square/")
+}

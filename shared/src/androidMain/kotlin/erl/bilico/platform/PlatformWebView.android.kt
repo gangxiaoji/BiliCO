@@ -48,6 +48,7 @@ private val DEFAULT_COOKIE_DOMAINS = listOf(
 )
 
 private const val BILI_TOY_DIAGNOSTIC_PREFIX = "BILI_TOY_DIAG:"
+private const val BILI_TOY_SQUARE_DIAGNOSTIC_PREFIX = "BILI_TOY_SQUARE_DIAG:"
 private const val BILI_TOY_RELATION_PATH = "/x/toy/sdk/author/relation"
 private const val BILI_TOY_ACTION_TOKEN_PLACEHOLDER = "__BILI_TOY_ACTION_TOKEN__"
 private val BILI_TOY_DIAGNOSTIC_HOSTS = setOf(
@@ -518,6 +519,13 @@ private fun normalizeToyDiagnosticMessage(raw: String): String? {
     }
 }
 
+/** Square shim console events are sanitized diagnostics only; they never authorize native actions. */
+private fun normalizeToySquareDiagnosticMessage(raw: String): String? = when (raw) {
+    "shim-installed" -> "toy-square launch-shim=installed"
+    "launch-routed" -> "toy-square launch=forwarded-to-current-webview"
+    else -> null
+}
+
 private fun recordToyDiagnostic(controller: BiliWebViewController, message: String) {
     val timestamp = DateFormat.format("HH:mm:ss.SSS", System.currentTimeMillis())
     val line = "$timestamp $message"
@@ -567,6 +575,7 @@ actual fun RichBiliWebView(
     val currentStartScript by rememberUpdatedState(documentStartScript)
     val domains = remember(cookieDomains) { cookieDomains.ifEmpty { DEFAULT_COOKIE_DOMAINS } }
     var activeMainFrameUrl by remember(url, clearCookiesOnInit, userAgent) { mutableStateOf(url) }
+    var pendingToySquareLaunchLog by remember(url, clearCookiesOnInit, userAgent) { mutableStateOf(false) }
     var toyActionBridgeToken by remember(url, clearCookiesOnInit, userAgent) { mutableStateOf("") }
     var toyActionRequest by remember(url, clearCookiesOnInit, userAgent) {
         mutableStateOf<ToyActionRequest?>(null)
@@ -639,6 +648,13 @@ actual fun RichBiliWebView(
                 ): Boolean {
                     val parent = view ?: return false
                     val sourceUrl = parent.url ?: return false
+                    val officialSquare = ToySquarePopupPolicy.isSquarePage(sourceUrl)
+                    if (officialSquare) {
+                        recordToyDiagnostic(
+                            controller,
+                            "square popup-request gesture=$isUserGesture dialog=$isDialog",
+                        )
+                    }
                     if (!ToySquarePopupPolicy.canCreate(sourceUrl, isDialog, isUserGesture)) return false
                     val message = resultMsg ?: return false
                     val transport = message.obj as? WebView.WebViewTransport ?: return false
@@ -672,7 +688,10 @@ actual fun RichBiliWebView(
                                     request.method, request.isForMainFrame,
                                 )
                             ) {
+                                recordToyDiagnostic(controller, "square popup-fallback=forwarded")
                                 parent.loadUrl(target)
+                            } else {
+                                recordToyDiagnostic(controller, "square popup-fallback=rejected")
                             }
                             closePopup()
                             return true
@@ -681,6 +700,7 @@ actual fun RichBiliWebView(
                     handler.postDelayed({ closePopup() }, 15_000L)
                     transport.webView = popup
                     message.sendToTarget()
+                    if (officialSquare) recordToyDiagnostic(controller, "square popup-fallback=created")
                     return true
                 }
 
@@ -694,6 +714,21 @@ actual fun RichBiliWebView(
 
                 override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                     val text = message.message()
+                    if (text.startsWith(BILI_TOY_SQUARE_DIAGNOSTIC_PREFIX)) {
+                        val event = text.removePrefix(BILI_TOY_SQUARE_DIAGNOSTIC_PREFIX)
+                        val squareEvent = normalizeToySquareDiagnosticMessage(event)
+                        if (squareEvent != null &&
+                            (ToySquarePopupPolicy.isSquarePage(activeMainFrameUrl) ||
+                                isBiliToyWebUrl(activeMainFrameUrl))
+                        ) {
+                            if (event == "launch-routed" && ToySquarePopupPolicy.isSquarePage(activeMainFrameUrl)) {
+                                pendingToySquareLaunchLog = true
+                            }
+                            // This allowlisted line is telemetry only and is never passed to the Toy action bridge.
+                            recordToyDiagnostic(controller, squareEvent)
+                        }
+                        return true
+                    }
                     if (text.startsWith(BILI_TOY_DIAGNOSTIC_PREFIX)) {
                         val payload = text.removePrefix(BILI_TOY_DIAGNOSTIC_PREFIX)
                         val consoleActionName = toyActionConsoleLogName(payload)
@@ -803,18 +838,21 @@ actual fun RichBiliWebView(
                 }
 
                 override fun onPageStarted(view: WebView, pageUrl: String?, favicon: Bitmap?) {
+                    val preserveSquareLaunchLog = pendingToySquareLaunchLog && isBiliToyWebUrl(pageUrl.orEmpty())
                     activeMainFrameUrl = pageUrl.orEmpty()
                     toyActionRequest = null
                     view.settings.setSupportMultipleWindows(ToySquarePopupPolicy.isSquarePage(pageUrl))
                     view.settings.userAgentString = userAgentForPage(pageUrl, userAgent)
                     val toyPage = isBiliToyWebUrl(pageUrl.orEmpty())
+                    val squarePage = ToySquarePopupPolicy.isSquarePage(pageUrl)
                     toyActionBridgeToken = if (toyPage) java.util.UUID.randomUUID().toString() else ""
-                    controller.setToyDiagnosticsEnabled(toyPage)
-                    if (toyPage) {
-                        controller.clearDiagnosticLogs()
+                    controller.setToyDiagnosticsEnabled(toyPage || squarePage)
+                    if (toyPage || squarePage) {
+                        if (!preserveSquareLaunchLog) controller.clearDiagnosticLogs()
+                        pendingToySquareLaunchLog = false
                         recordToyDiagnostic(
                             controller,
-                            "page-start host=${safeToyDiagnosticHost(pageUrl)} biliAppUA=${view.settings.userAgentString.contains("BiliApp/", ignoreCase = true)}",
+                            "${if (squarePage) "square-page-start" else "page-start"} host=${safeToyDiagnosticHost(pageUrl)} biliAppUA=${view.settings.userAgentString.contains("BiliApp/", ignoreCase = true)}",
                         )
                     }
                     val script = bridgeScriptForPage(pageUrl, currentStartScript, toyActionBridgeToken)
@@ -834,8 +872,9 @@ actual fun RichBiliWebView(
                     if (!pageUrl.isNullOrBlank()) {
                         controller.currentUrl = pageUrl
                         currentOnUrl(pageUrl)
-                        if (isBiliToyWebUrl(pageUrl)) {
-                            recordToyDiagnostic(controller, "page-commit host=${safeToyDiagnosticHost(pageUrl)}")
+                        if (isBiliToyWebUrl(pageUrl) || ToySquarePopupPolicy.isSquarePage(pageUrl)) {
+                            val pageKind = if (ToySquarePopupPolicy.isSquarePage(pageUrl)) "square-page" else "page"
+                            recordToyDiagnostic(controller, "$pageKind-commit host=${safeToyDiagnosticHost(pageUrl)}")
                         }
                     }
                     emitCookies(pageUrl)
@@ -847,8 +886,9 @@ actual fun RichBiliWebView(
                     if (!pageUrl.isNullOrBlank()) {
                         controller.currentUrl = pageUrl
                         currentOnUrl(pageUrl)
-                        if (isBiliToyWebUrl(pageUrl)) {
-                            recordToyDiagnostic(controller, "page-finished host=${safeToyDiagnosticHost(pageUrl)}")
+                        if (isBiliToyWebUrl(pageUrl) || ToySquarePopupPolicy.isSquarePage(pageUrl)) {
+                            val pageKind = if (ToySquarePopupPolicy.isSquarePage(pageUrl)) "square-page" else "page"
+                            recordToyDiagnostic(controller, "$pageKind-finished host=${safeToyDiagnosticHost(pageUrl)}")
                         }
                     }
                     view.title?.takeIf { it.isNotBlank() }?.let(currentOnTitle)
