@@ -45,6 +45,20 @@ private val BILI_TOY_DIAGNOSTIC_HOSTS = setOf(
     "api.bilibili.com",
     "s1.hdslb.com",
 )
+private val BILI_TOY_DIAGNOSTIC_RPC_KINDS = setOf(
+    "getUserProfile", "getIdentityToken", "authorProfile", "authorVideos",
+    "authorVideoRange", "authorRelation", "videoUserActions", "navigate",
+    "share", "qrCode", "containerSubscribe", "playerSubscribe", "inputSafety",
+    "sdk_metric", "report", "jsb", "storage", "sharedStorage", "rank",
+    "getAuthorRelation", "toy.getAuthorRelation",
+)
+private val BILI_TOY_DIAGNOSTIC_RPC_METHODS = setOf(
+    "toy.getAbilities", "toy.navigate", "toy.closeBrowser", "toy.sharePicture",
+    "toy.setContainerMode", "toy.getContainerState", "toy.setPlayerState",
+    "toy.getPlayerState", "toy.getUserProfile", "toy.getAuthorProfile",
+    "toy.getAuthorVideos", "toy.getAuthorRelation", "toy.getVideoUserActions",
+)
+private val BILI_TOY_DIAGNOSTIC_RPC_OPS = setOf("add", "remove", "get", "list", "my", "submit", "clear")
 
 private val BILI_TOY_DIAGNOSTICS_JS = """
 (function() {
@@ -63,6 +77,24 @@ private val BILI_TOY_DIAGNOSTICS_JS = """
     function hostForOrigin(origin) {
         try { return new URL(origin).hostname; } catch (e) { return "other"; }
     }
+    function safeEnum(value, allowed) {
+        if (typeof value !== "string" || !value) return null;
+        return allowed.has(value) ? value : "other";
+    }
+    var safeKinds = new Set([
+        "getUserProfile", "getIdentityToken", "authorProfile", "authorVideos",
+        "authorVideoRange", "authorRelation", "videoUserActions", "navigate",
+        "share", "qrCode", "containerSubscribe", "playerSubscribe", "inputSafety",
+        "sdk_metric", "report", "jsb", "storage", "sharedStorage", "rank",
+        "getAuthorRelation", "toy.getAuthorRelation"
+    ]);
+    var safeMethods = new Set([
+        "toy.getAbilities", "toy.navigate", "toy.closeBrowser", "toy.sharePicture",
+        "toy.setContainerMode", "toy.getContainerState", "toy.setPlayerState",
+        "toy.getPlayerState", "toy.getUserProfile", "toy.getAuthorProfile",
+        "toy.getAuthorVideos", "toy.getAuthorRelation", "toy.getVideoUserActions"
+    ]);
+    var safeOps = new Set(["add", "remove", "get", "list", "my", "submit", "clear"]);
     emit({event: "monitor-installed", host: location.hostname,
           biliAppUA: /BiliApp\//i.test(navigator.userAgent)});
     window.addEventListener("message", function(event) {
@@ -75,11 +107,17 @@ private val BILI_TOY_DIAGNOSTICS_JS = """
         };
         var data = message.data || message.payload || message.request;
         if (data && typeof data === "object") {
-            if (typeof data.kind === "string") record.kind = data.kind;
-            if (typeof data.method === "string") record.method = data.method;
+            var kind = safeEnum(data.kind, safeKinds);
+            var method = safeEnum(data.method, safeMethods);
+            var op = safeEnum(data.op, safeOps);
+            if (kind !== null) record.kind = kind;
+            if (method !== null) record.method = method;
+            if (op !== null) record.op = op;
         }
-        if (typeof message.kind === "string") record.kind = message.kind;
-        if (typeof message.method === "string") record.method = message.method;
+        var envelopeKind = safeEnum(message.kind, safeKinds);
+        var envelopeMethod = safeEnum(message.method, safeMethods);
+        if (envelopeKind !== null) record.kind = envelopeKind;
+        if (envelopeMethod !== null) record.method = envelopeMethod;
         emit(record);
     }, true);
 })();
@@ -104,11 +142,21 @@ private fun normalizeToyDiagnosticMessage(raw: String): String? {
             val type = record.optString("type").takeIf {
                 it in setOf("ready", "hello", "request", "response")
             } ?: "other"
-            val kindValue = record.optString("kind").ifBlank { record.optString("method") }
-            val kind = kindValue.takeIf {
-                it in setOf("authorRelation", "getAuthorRelation", "toy.getAuthorRelation")
-            } ?: if (kindValue.isBlank()) "-" else "other"
-            "toy-rpc rx type=$type origin=${safeToyDiagnosticHost(record.optString("origin"))} kind=$kind"
+            val kindValue = record.optString("kind")
+            val kind = kindValue.takeIf { it in BILI_TOY_DIAGNOSTIC_RPC_KINDS }
+                ?: if (kindValue.isBlank()) "-" else "other"
+            val methodValue = record.optString("method")
+            val method = methodValue.takeIf { it in BILI_TOY_DIAGNOSTIC_RPC_METHODS }
+                ?: if (methodValue.isBlank()) null else "other"
+            val opValue = record.optString("op")
+            val op = opValue.takeIf { it in BILI_TOY_DIAGNOSTIC_RPC_OPS }
+                ?: if (opValue.isBlank()) null else "other"
+            val details = buildList {
+                add("kind=$kind")
+                method?.let { add("method=$it") }
+                op?.let { add("op=$it") }
+            }.joinToString(" ")
+            "toy-rpc rx type=$type origin=${safeToyDiagnosticHost(record.optString("origin"))} $details"
         }
         else -> null
     }
