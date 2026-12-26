@@ -29,6 +29,9 @@ class BiliToyWebUrlTest {
         assertTrue(isBiliToySquareWebUrl("https://www.bilibili.com/btoy/square/"))
         assertTrue(isBiliToySquareWebUrl("https://www.bilibili.com/btoy/square?tab=all"))
         assertTrue(isBiliToySquareWebUrl("https://www.bilibili.com/btoy/square/plaza/"))
+        assertTrue(isBiliToySquareWebUrl("https://www.bilibili.com/h5/btoy/square/"))
+        assertTrue(isBiliToySquareWebUrl("https://www.bilibili.com/h5/btoy/square/recommend?tab=all"))
+        assertTrue(isBiliToySquareWebUrl("https://www.bilibili.com/h5/btoy/square/mine?tab=fav"))
     }
 
     @Test
@@ -43,6 +46,14 @@ class BiliToyWebUrlTest {
             "https://www.bilibili.com/btoy/square/../toy/game/",
             "https://www.bilibili.com/btoy/square/%2e%2e/toy/game/",
             "https://www.bilibili.com/btoy/square%2f..%2ftoy/game/",
+            "http://www.bilibili.com/h5/btoy/square/",
+            "https://www.bilibili.com.evil.example/h5/btoy/square/",
+            "https://evil.example@www.bilibili.com/h5/btoy/square/",
+            "https://www.bilibili.com:443/h5/btoy/square/",
+            "https://www.bilibili.com/h5/btoy/square-other/",
+            "https://www.bilibili.com/h5/btoy/square/../toy/game/",
+            "https://www.bilibili.com/h5/btoy/square/%2e%2e/toy/game/",
+            "https://www.bilibili.com/h5/btoy/square%2f..%2ftoy/game/",
             "javascript:https://www.bilibili.com/btoy/square/",
         ).forEach { assertFalse(isBiliToySquareWebUrl(it), "url=$it") }
     }

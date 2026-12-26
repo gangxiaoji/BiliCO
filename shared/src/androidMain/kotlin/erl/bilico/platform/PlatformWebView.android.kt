@@ -787,6 +787,17 @@ actual fun RichBiliWebView(
                         }
                         return false
                     }
+                    val sourceUrl = view.url
+                    val toyTarget = if (request.isForMainFrame && sourceUrl == activeMainFrameUrl) {
+                        ToySquarePopupPolicy.toyUrlForScheme(sourceUrl, uri.toString())
+                    } else null
+                    if (toyTarget != null) {
+                        pendingToySquareLaunchLog = true
+                        recordToyDiagnostic(controller, "square toy-scheme=forwarded")
+                        view.settings.userAgentString = userAgentForPage(toyTarget, userAgent)
+                        view.loadUrl(toyTarget)
+                        return true
+                    }
                     if (scheme == "bilibili" && uri.host == "browser" && uri.path?.contains("close") == true) {
                         currentOnClose()
                     } else {
@@ -902,6 +913,9 @@ actual fun RichBiliWebView(
                 ) {
                     if (!pageUrl.isNullOrBlank()) activeMainFrameUrl = pageUrl
                     view.settings.setSupportMultipleWindows(ToySquarePopupPolicy.isSquarePage(pageUrl))
+                    controller.setToyDiagnosticsEnabled(
+                        isBiliToyWebUrl(pageUrl.orEmpty()) || ToySquarePopupPolicy.isSquarePage(pageUrl),
+                    )
                     controller.canGoBack = view.canGoBack()
                     if (!pageUrl.isNullOrBlank()) {
                         controller.currentUrl = pageUrl
@@ -1019,13 +1033,13 @@ private class BiliToyNativeActionInterface(
 private fun bridgeScriptForPage(pageUrl: String?, requestedScript: String?, actionToken: String?): String? {
     val isToyPage = isBiliToyWebUrl(pageUrl.orEmpty())
     val bridgeScript = requestedScript?.takeIf { it.isNotBlank() }
-        ?: BILI_APP_BRIDGE_SHIM_JS.takeIf { isToyPage }
     if (!isToyPage) return bridgeScript
     val compatScript = BILI_TOY_ANDROID_BRIDGE_COMPAT_JS.replace(
         BILI_TOY_ACTION_TOKEN_PLACEHOLDER,
         org.json.JSONObject.quote(actionToken.orEmpty()),
     )
     return listOfNotNull(
+        BILI_APP_BRIDGE_SHIM_JS,
         bridgeScript,
         compatScript,
         BILI_TOY_DIAGNOSTICS_JS,

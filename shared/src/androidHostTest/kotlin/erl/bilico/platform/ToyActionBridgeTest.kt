@@ -50,6 +50,14 @@ class ToyActionBridgeTest {
         )
         assertNull(
             parseToyActionBridgeRequest(
+                raw = """{"event":"native-action","action":"video","bvid":"BV1abCDef123"}""",
+                expectedToken = expectedToken,
+                suppliedToken = expectedToken,
+                currentPageUrl = "https://www.bilibili.com/h5/btoy/square/",
+            ),
+        )
+        assertNull(
+            parseToyActionBridgeRequest(
                 raw = "not-json",
                 expectedToken = expectedToken,
                 suppliedToken = expectedToken,

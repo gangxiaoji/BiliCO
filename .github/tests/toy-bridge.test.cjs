@@ -33,6 +33,11 @@ assert.ok(squareShimMatch, 'Toy square launch shim was not found');
 const squareShimScript = squareShimMatch[1]
   .replace(/^\r?\n/, '')
   .replace(/\r?\n\s*$/, '');
+const appShimMatch = inAppScreenSource.match(
+  /internal val BILI_APP_BRIDGE_SHIM_JS = """([\s\S]*?)"""\.trimIndent\(\)/,
+);
+assert.ok(appShimMatch, 'BiliApp bridge shim was not found');
+const appShimScript = appShimMatch[1].replace(/^\r?\n/, '').replace(/\r?\n\s*$/, '');
 assert.doesNotMatch(squareShimScript, /BiliToyAndroidActionBridge|dispatchAction|toy-sdk-rpc/,
   'Toy square routing must not grant or invoke native Toy actions');
 
@@ -82,6 +87,20 @@ function testToySquareOpenShimRoutingAndAllowlist() {
   assert.equal(official.originalOpenCalls.length, 0);
   assert.ok(official.consoleLines.includes('BILI_TOY_SQUARE_DIAG:launch-routed'));
 
+  for (const pathname of ['/h5/btoy/square/', '/h5/btoy/square/recommend']) {
+    const mobile = runSquareShim({ pathname });
+    assert.ok(mobile.window.__biliToySquareOpenShim, `mobile square installs shim: ${pathname}`);
+    mobile.window.open('https://www.bilibili.com/toy/hexroguelike/index.html', '_blank');
+    assert.equal(mobile.location.href, 'https://www.bilibili.com/toy/hexroguelike/index.html');
+    mobile.location.pathname = '/video/other';
+    const delegated = mobile.window.open('https://www.bilibili.com/toy/game/index.html', '_blank');
+    assert.equal(delegated.nativePopup, true, 'leaving square via SPA disables routing');
+    mobile.location.pathname = pathname;
+    mobile.window.open('https://www.bilibili.com/toy/game/index.html', '_blank');
+    assert.equal(mobile.location.href, 'https://www.bilibili.com/toy/game/index.html',
+      'returning to square via SPA restores guarded routing');
+  }
+
   for (const [url, target] of [
     ['https://evil.example/toy/game/index.html', '_blank'],
     ['https://www.bilibili.com.evil.example/toy/game/index.html', '_blank'],
@@ -103,9 +122,37 @@ function testToySquareOpenShimRoutingAndAllowlist() {
   const nonSquare = runSquareShim({ pathname: '/btoy/square-other/' });
   assert.equal(nonSquare.window.__biliToySquareOpenShim, undefined,
     'square sibling paths must not install the shim');
+  const nonMobileSquare = runSquareShim({ pathname: '/h5/btoy/square-other/' });
+  assert.equal(nonMobileSquare.window.__biliToySquareOpenShim, undefined,
+    'mobile square sibling paths must not install the shim');
   const untrustedPage = runSquareShim({ origin: 'https://evil.example' });
   assert.equal(untrustedPage.window.__biliToySquareOpenShim, undefined,
     'non-Bilibili pages must not install the shim');
+}
+
+function testAppBridgeV2TopLevelCallbackAndToyScheme() {
+  const callbacks = [];
+  const timers = [];
+  const location = { href: 'https://www.bilibili.com/h5/btoy/square/' };
+  const window = {};
+  vm.runInNewContext(appShimScript, {
+    window, location,
+    setTimeout(fn) { timers.push(fn); },
+  }, { filename: 'BILI_APP_BRIDGE_SHIM_JS' });
+  window.biliInjectV2.biliCallbackReceived = (id, response) => callbacks.push({ id, response });
+  window.biliInjectV2.postMessage(JSON.stringify({
+    method: 'global.getAllSupport', data: {}, callbackId: 7,
+  }));
+  window.biliInjectV2.postMessage(JSON.stringify({
+    method: 'ability.openScheme',
+    data: { url: 'bilibili://toy/detail/hexroguelike?from_spmid=333.40246' },
+    callbackId: 8,
+  }));
+  for (const fn of timers) fn();
+  assert.deepEqual(callbacks.map(({ id }) => id), [7, 8], 'official V2 top-level callback IDs are answered');
+  assert.equal(callbacks[0].response.code, 0);
+  assert.ok(callbacks[0].response.data.methods.includes('ability.openScheme'));
+  assert.equal(location.href, 'bilibili://toy/detail/hexroguelike?from_spmid=333.40246');
 }
 
 function toPlainJson(value) {
@@ -563,6 +610,7 @@ function testNativeBridgeUnavailableAndTokenMismatch() {
 
 testVideoNavigationAndTrustBoundaries();
 testToySquareOpenShimRoutingAndAllowlist();
+testAppBridgeV2TopLevelCallbackAndToyScheme();
 testJsbVideoNavigationAndTrustBoundaries();
 testAuthorRelationGatingAndForwarding();
 testAuthorPromptCanReopenAfterDismissal();
