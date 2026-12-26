@@ -22,8 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import erl.bilico.di.AppContainer
 import erl.bilico.platform.LocalPlatformContext
@@ -69,6 +72,41 @@ private fun isBiliActivityWebUrl(url: String): Boolean {
     return lower.contains("bilibili.com/blackboard/") ||
         lower.contains("bilibili.com/activity/") ||
         lower.contains("timemachine")
+}
+
+private const val TOY_SQUARE_URL = "https://www.bilibili.com/h5/btoy/square/"
+
+private val ToySquareStoreIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "ToySquareStore",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.8f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(5.5f, 4.5f)
+            lineTo(4f, 10f)
+            lineTo(4f, 20f)
+            lineTo(20f, 20f)
+            lineTo(20f, 10f)
+            lineTo(18.5f, 4.5f)
+            close()
+            moveTo(3.5f, 10f)
+            horizontalLineTo(20.5f)
+            moveTo(7f, 7.5f)
+            horizontalLineTo(17f)
+            moveTo(9f, 20f)
+            verticalLineTo(14f)
+            horizontalLineTo(15f)
+            verticalLineTo(20f)
+        }
+    }.build()
 }
 
 // 伪装端内容器时仅补齐最基础的桥接应答：让 Bjax 快速回落到带 Cookie 的网页请求，
@@ -427,6 +465,26 @@ fun InAppWebScreen(
                             Icon(
                                 imageVector = ToyDiagnosticsMoreIcon,
                                 contentDescription = "Toy 诊断日志",
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                    if (isBiliToyMineWebUrl(currentUrl)) {
+                        HighlightedIconButton(
+                            onClick = {
+                                nav.push(
+                                    Route.WebPage(
+                                        url = TOY_SQUARE_URL,
+                                        title = "Toy 广场",
+                                        impersonateBiliApp = false,
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.couiTopAppBarActionItem(),
+                        ) {
+                            Icon(
+                                imageVector = ToySquareStoreIcon,
+                                contentDescription = "Toy 广场",
                                 modifier = Modifier.size(22.dp),
                             )
                         }

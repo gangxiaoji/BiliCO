@@ -35,6 +35,17 @@ class BiliToyWebUrlTest {
     }
 
     @Test
+    fun recognizesOnlyTheOfficialToyMinePageForPlazaNavigation() {
+        assertTrue(isBiliToyMineWebUrl("https://www.bilibili.com/h5/btoy/square/mine"))
+        assertTrue(isBiliToyMineWebUrl("https://www.bilibili.com/h5/btoy/square/mine/?tab=fav"))
+        assertTrue(isBiliToyMineWebUrl("https://www.bilibili.com/btoy/square/mine#recent"))
+        assertFalse(isBiliToyMineWebUrl("https://www.bilibili.com/h5/btoy/square/"))
+        assertFalse(isBiliToyMineWebUrl("https://www.bilibili.com/h5/btoy/square/mine-other"))
+        assertFalse(isBiliToyMineWebUrl("http://www.bilibili.com/h5/btoy/square/mine"))
+        assertFalse(isBiliToyMineWebUrl("https://www.bilibili.com.evil.example/h5/btoy/square/mine"))
+    }
+
+    @Test
     fun rejectsUntrustedToySquareUrlsAndPathConfusion() {
         listOf(
             "http://www.bilibili.com/btoy/square/",
