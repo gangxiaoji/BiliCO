@@ -34,6 +34,12 @@ function testSquareGateCompatibilityIsWiredOnlyToAndroidSquarePages() {
     'the finished-page retry is restricted to the active square document');
   assert.match(kotlinSource, /hasUserGesture = hasUserGesture/,
     'the existing trusted gesture requirement must remain on Toy scheme navigation');
+  assert.match(kotlinSource, /toy-popup decision=blocked reason=\$reason/,
+    'popup denials must be logged with a sanitized reason');
+  assert.match(kotlinSource, /toy-popup decision=allowed reason=trusted-square-user-gesture/,
+    'popup creation remains limited to the trusted square gesture path');
+  assert.match(kotlinSource, /"toy-navigate-request" ->[\s\S]*?setOf\("bv", "numeric", "slug", "other"\)/,
+    'native diagnostics must keep Toy target identifiers in coarse categories');
 }
 
 const scriptMatch = kotlinSource.match(
@@ -504,6 +510,83 @@ function testJsbVideoNavigationAndTrustBoundaries() {
   );
 }
 
+function testToyNavigateDiagnosticsAreSanitizedAndCorrelated() {
+  const h = createHarness();
+  h.window.addEventListener('message', (event) => {
+    if (event.data?.type !== 'request' || event.data.payload?.method !== 'toy.navigate') return;
+    const result = ['navigate-slug-private-id', 'navigate-error'].includes(event.data.id)
+      ? { ok: false } : { ok: true, data: { code: 0 } };
+    event.source.postMessage({
+      ns: 'toy-sdk-rpc',
+      type: 'response',
+      id: event.data.id,
+      payload: result,
+    }, TOY_ORIGIN);
+  });
+
+  h.dispatchMessage({
+    data: rpcRequest('navigate-bv-private-id', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: 1, id: 'BV1abCDef123' },
+    }),
+  });
+  h.dispatchMessage({
+    data: rpcRequest('navigate-numeric-private-id', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: 2, id: '5780350732288' },
+    }),
+  });
+  h.dispatchMessage({
+    data: rpcRequest('navigate-slug-private-id', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: 'game', id: 'child-game' },
+    }),
+  });
+  h.dispatchMessage({
+    data: rpcRequest('navigate-error', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: 'untrusted-type-secret', id: 'private/id?secret=value' },
+    }),
+  });
+
+  const logs = h.logs();
+  assert.deepEqual(
+    logs.filter((entry) => entry.event === 'toy-navigate-request')
+      .map(({ type, target }) => ({ type, target })),
+    [
+      { type: '1', target: 'bv' },
+      { type: '2', target: 'numeric' },
+      { type: 'game', target: 'slug' },
+      { type: 'other', target: 'other' },
+    ],
+    'only bounded navigation types and coarse target categories are logged',
+  );
+  assert.deepEqual(
+    logs.filter((entry) => entry.event === 'toy-navigate-response').map(({ result }) => result),
+    ['success', 'success', 'error', 'error'],
+    'response results are correlated to the trusted Toy request without exposing RPC IDs',
+  );
+  const serializedLogs = JSON.stringify(logs);
+  for (const privateValue of [
+    'BV1abCDef123', '5780350732288', 'child-game', 'private/id?secret=value',
+    'navigate-bv-private-id', 'navigate-numeric-private-id', 'navigate-slug-private-id',
+    'untrusted-type-secret',
+  ]) {
+    assert.equal(serializedLogs.includes(privateValue), false, `diagnostics must omit ${privateValue}`);
+  }
+
+  const navigationDiagnosticCount = (entries) => entries.filter((entry) =>
+    entry.event === 'toy-navigate-request' || entry.event === 'toy-navigate-response').length;
+  const beforeUntrusted = navigationDiagnosticCount(logs);
+  h.dispatchMessage({
+    data: rpcRequest('untrusted-origin-id', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: 2, id: 'private-untrusted-id' },
+    }),
+    origin: 'https://untrusted.example',
+  });
+  assert.equal(
+    navigationDiagnosticCount(h.logs()),
+    beforeUntrusted,
+    'untrusted message origins are not diagnosed or correlated',
+  );
+}
+
 function runAuthorRelationCase(name, {
   requestId = `author-${name}`,
   responseId = requestId,
@@ -692,6 +775,7 @@ testVideoNavigationAndTrustBoundaries();
 testToySquareOpenShimRoutingAndAllowlist();
 testAppBridgeV2TopLevelCallbackAndToyScheme();
 testJsbVideoNavigationAndTrustBoundaries();
+testToyNavigateDiagnosticsAreSanitizedAndCorrelated();
 testAuthorRelationGatingAndForwarding();
 testAuthorPromptCanReopenAfterDismissal();
 testCallbackIdCompatibility();
