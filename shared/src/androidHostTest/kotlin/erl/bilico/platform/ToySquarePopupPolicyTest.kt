@@ -1,11 +1,14 @@
 package erl.bilico.platform
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ToySquarePopupPolicyTest {
     private val square = "https://www.bilibili.com/btoy/square/"
+    private val mobileSquare = "https://www.bilibili.com/h5/btoy/square/"
     private val game = "https://www.bilibili.com/toy/shencai-zhuxing/index.html?spm_id_from=square"
 
     @Test
@@ -16,6 +19,9 @@ class ToySquarePopupPolicyTest {
         assertTrue(ToySquarePopupPolicy.canCreate("https://www.bilibili.com/btoy/square?tab=all", false, true))
         assertTrue(ToySquarePopupPolicy.canNavigate(square, game))
         assertTrue(ToySquarePopupPolicy.canNavigate(square, "https://www.bilibili.com/toy/hexroguelike/index.html#play"))
+        assertTrue(ToySquarePopupPolicy.isSquarePage(mobileSquare))
+        assertTrue(ToySquarePopupPolicy.canCreate("${mobileSquare}recommend?tab=all", false, true))
+        assertTrue(ToySquarePopupPolicy.canNavigate(mobileSquare, game))
     }
 
     @Test
@@ -25,6 +31,47 @@ class ToySquarePopupPolicyTest {
         assertFalse(ToySquarePopupPolicy.shouldForward(square, square, game, game, "GET", true))
         assertFalse(ToySquarePopupPolicy.shouldForward(square, square, square, game, "POST", true))
         assertFalse(ToySquarePopupPolicy.shouldForward(square, square, square, game, "GET", false))
+    }
+
+    @Test
+    fun mobileToySchemeResolvesOnlyFromOfficialSquareToCanonicalHttps() {
+        assertEquals(
+            "https://www.bilibili.com/toy/shencai-zhuxing/index.html?spm_id_from=333.40246",
+            ToySquarePopupPolicy.toyUrlForScheme(mobileSquare, "bilibili://toy/detail/shencai-zhuxing?from_spmid=333.40246"),
+        )
+        assertEquals(
+            "https://www.bilibili.com/toy/hexroguelike/index.html",
+            ToySquarePopupPolicy.toyUrlForScheme("${mobileSquare}recommend?tab=all", "bilibili://toy/detail/hexroguelike"),
+        )
+        assertEquals(
+            "https://www.bilibili.com/toy/game/index.html",
+            ToySquarePopupPolicy.toyUrlForScheme(mobileSquare, "bilibili://toy/detail/game?from_spmid=good%26evil&next=https://evil.example"),
+        )
+        assertEquals(
+            "https://www.bilibili.com/toy/game/index.html",
+            ToySquarePopupPolicy.toyUrlForScheme(mobileSquare, "bilibili://toy/detail/game?from_spmid=first&from_spmid=second"),
+        )
+        listOf(
+            null,
+            "https://evil.example/h5/btoy/square/",
+            "https://www.bilibili.com/h5/btoy/square-other/",
+            "https://www.bilibili.com/toy/game/index.html",
+            "https://www.bilibili.com/h5/btoy/square/../evil",
+        ).forEach { assertNull(ToySquarePopupPolicy.toyUrlForScheme(it, "bilibili://toy/detail/game")) }
+        listOf(
+            null,
+            "bilibili://toy/detail/",
+            "bilibili://toy/detail/../evil",
+            "bilibili://toy/detail/%2e%2e",
+            "bilibili://toy/detail/game%2fother",
+            "bilibili://toy/detail/game%255cother",
+            "bilibili://toy/detail/game/extra",
+            "bilibili://toy.evil/detail/game",
+            "bilibili://evil@toy/detail/game",
+            "bilibili://toy:123/detail/game",
+            "https://toy/detail/game",
+            "bilibili://toy/detail/game#fragment",
+        ).forEach { assertNull(ToySquarePopupPolicy.toyUrlForScheme(mobileSquare, it), "scheme=$it") }
     }
 
     @Test
@@ -43,6 +90,9 @@ class ToySquarePopupPolicyTest {
             "https://www.bilibili.com/btoy/square-other/",
             "https://www.bilibili.com/btoy/square/../evil",
             "https://www.bilibili.com/btoy/square/%2e%2e/evil",
+            "https://www.bilibili.com/h5/btoy/square-other/",
+            "https://www.bilibili.com/h5/btoy/square/../evil",
+            "https://www.bilibili.com/h5/btoy/square/%2e%2e/evil",
             "https://www.bilibili.com/toy/hexroguelike/index.html",
             "not a url",
         ).forEach { source ->

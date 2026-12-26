@@ -59,7 +59,7 @@ import io.github.suqi8.coui.kmp.basic.couiTopAppBarActionItem
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.launch
 
-private const val TOY_SQUARE_URL = "https://www.bilibili.com/btoy/square/"
+private const val TOY_SQUARE_URL = "https://www.bilibili.com/h5/btoy/square/"
 
 private val ToySquareStoreIcon: ImageVector = ImageVector.Builder(
     name = "ToySquareStore",
@@ -163,7 +163,9 @@ fun ToyLibraryScreen(
                                     Route.WebPage(
                                         url = TOY_SQUARE_URL,
                                         title = "Toy 广场",
-                                        impersonateBiliApp = true,
+                                        // The H5 browser branch uses the signed-in web session rather than
+                                        // unsupported native auth.getUserInfo JSB calls.
+                                        impersonateBiliApp = false,
                                     ),
                                 )
                             },

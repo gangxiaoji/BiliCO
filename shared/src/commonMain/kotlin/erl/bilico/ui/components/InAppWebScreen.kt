@@ -82,7 +82,8 @@ internal val BILI_APP_BRIDGE_SHIM_JS = """
         if (typeof data === 'string') {
             try { data = JSON.parse(data); } catch (e) {}
         }
-        return { method: (msg && msg.method) || '', data: data || {} };
+        return { method: (msg && msg.method) || '', data: data || {},
+                 callbackId: msg && msg.callbackId };
     }
     function reply(bridgeObj, callbackId, result) {
         setTimeout(function() {
@@ -105,7 +106,7 @@ internal val BILI_APP_BRIDGE_SHIM_JS = """
         postMessage: function(raw) {
             try {
                 var p = parsePayload(raw);
-                var cbId = p.data.callbackId;
+                var cbId = p.callbackId != null ? p.callbackId : p.data.callbackId;
                 if (cbId === undefined || cbId === null) return;
                 var res = { code: 103, data: null, message: 'not support' };
                 if (p.method === 'global.getAllSupport') {
@@ -146,12 +147,19 @@ internal val BILI_APP_BRIDGE_SHIM_JS = """
 internal val BILI_TOY_SQUARE_LAUNCH_SHIM_JS = """
 (function() {
     try {
-        if (location.origin !== 'https://www.bilibili.com' ||
-            !/^\/btoy\/square(?:\/|$)/.test(location.pathname)) return;
+        function isSquarePage() {
+            return location.origin === 'https://www.bilibili.com' &&
+                /^\/(?:h5\/)?btoy\/square(?:\/|$)/.test(location.pathname);
+        }
+        if (!isSquarePage()) return;
         var previousShim = window.__biliToySquareOpenShim;
         if (previousShim && window.open === previousShim) return;
         var originalOpen = window.open;
         var shim = function(url, target) {
+            if (!isSquarePage()) {
+                return typeof originalOpen === 'function'
+                    ? originalOpen.apply(window, arguments) : null;
+            }
             var rawUrl = String(url);
             var authorityStart = rawUrl.indexOf('://');
             var authority = authorityStart >= 0

@@ -31,5 +31,7 @@ internal fun isBiliToySquareWebUrl(rawUrl: String): Boolean {
         path.contains("%2e") || path.contains("%25") ||
         path.split('/').any { it == "." || it == ".." }
     ) return false
-    return path == "/btoy/square" || path.startsWith("/btoy/square/")
+    return listOf("/btoy/square", "/h5/btoy/square").any { root ->
+        path == root || path.startsWith("$root/")
+    }
 }

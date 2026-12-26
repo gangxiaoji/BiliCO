@@ -20,7 +20,26 @@ internal object ToySquarePopupPolicy {
 
     fun isSquarePage(pageUrl: String?): Boolean {
         val path = officialHttpsUri(pageUrl)?.path ?: return false
-        return path == "/btoy/square" || path.startsWith("/btoy/square/")
+        return listOf("/btoy/square", "/h5/btoy/square").any { root ->
+            path == root || path.startsWith("$root/")
+        }
+    }
+
+    /** The H5 plaza launches bilibili://toy/detail/{slug}; never use its host as a URL. */
+    fun toyUrlForScheme(sourceUrl: String?, rawScheme: String?): String? {
+        if (!isSquarePage(sourceUrl)) return null
+        val uri = runCatching { URI(rawScheme ?: return null) }.getOrNull() ?: return null
+        if (!"bilibili".equals(uri.scheme, ignoreCase = true) || uri.rawAuthority != "toy" ||
+            uri.isOpaque || uri.rawFragment != null
+        ) return null
+        val slug = Regex("^/detail/([A-Za-z0-9_-]{1,128})$")
+            .matchEntire(uri.rawPath.orEmpty())?.groupValues?.get(1) ?: return null
+        val spm = uri.rawQuery.orEmpty().split('&')
+            .mapNotNull { item -> item.takeIf { it.startsWith("from_spmid=") }?.substringAfter('=') }
+            .singleOrNull()
+            ?.takeIf { it.matches(Regex("[A-Za-z0-9._-]{1,128}")) }
+        val url = "https://www.bilibili.com/toy/$slug/index.html"
+        return if (spm == null) url else "$url?spm_id_from=$spm"
     }
 
     fun canCreate(sourceUrl: String?, isDialog: Boolean, isUserGesture: Boolean): Boolean =
