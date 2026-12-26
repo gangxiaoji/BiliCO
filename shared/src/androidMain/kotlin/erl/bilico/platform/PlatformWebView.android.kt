@@ -112,7 +112,11 @@ actual fun RichBiliWebView(
                     val uri = request.url ?: return false
                     val scheme = uri.scheme?.lowercase().orEmpty()
                     if (scheme == "http" || scheme == "https") {
-                        view.settings.userAgentString = userAgentForPage(uri.toString(), userAgent)
+                        // WebViewSettings.userAgentString is shared by the main page and its iframes.
+                        // A cross-origin Toy game iframe must not reset the outer Toy host's BiliApp UA.
+                        if (request.isForMainFrame) {
+                            view.settings.userAgentString = userAgentForPage(uri.toString(), userAgent)
+                        }
                         return false
                     }
                     if (scheme == "bilibili" && uri.host == "browser" && uri.path?.contains("close") == true) {
