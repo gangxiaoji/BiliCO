@@ -216,7 +216,7 @@ internal fun FeedTitleRow(
 
 @Composable
 private fun ToyGamepadIcon() {
-    val tint = COUITheme.colorScheme.primary
+    val tint = COUITheme.colorScheme.onSurface
     Canvas(
         modifier = Modifier
             .size(24.dp)
@@ -225,40 +225,32 @@ private fun ToyGamepadIcon() {
         val scale = size.minDimension / 24f
         fun x(value: Float) = value * scale
         val body = Path().apply {
-            moveTo(x(7f), x(7.5f))
-            lineTo(x(17f), x(7.5f))
-            cubicTo(x(19.1f), x(7.5f), x(20.7f), x(8.9f), x(21.2f), x(11.2f))
-            lineTo(x(22.3f), x(16.7f))
-            cubicTo(x(22.6f), x(18.4f), x(21.4f), x(19.7f), x(20f), x(19.7f))
-            cubicTo(x(19.3f), x(19.7f), x(18.7f), x(19.4f), x(18.1f), x(18.9f))
-            lineTo(x(15.9f), x(17f))
-            lineTo(x(8.1f), x(17f))
-            lineTo(x(5.9f), x(18.9f))
-            cubicTo(x(5.3f), x(19.4f), x(4.7f), x(19.7f), x(4f), x(19.7f))
-            cubicTo(x(2.6f), x(19.7f), x(1.4f), x(18.4f), x(1.7f), x(16.7f))
-            lineTo(x(2.8f), x(11.2f))
-            cubicTo(x(3.3f), x(8.9f), x(4.9f), x(7.5f), x(7f), x(7.5f))
+            moveTo(x(7f), x(6.5f))
+            lineTo(x(17f), x(6.5f))
+            cubicTo(x(19f), x(6.5f), x(20.5f), x(7.9f), x(20.9f), x(10f))
+            lineTo(x(22.2f), x(15.7f))
+            cubicTo(x(22.5f), x(17.2f), x(21.4f), x(18.4f), x(20f), x(18.4f))
+            cubicTo(x(19.4f), x(18.4f), x(18.9f), x(18.2f), x(18.5f), x(17.8f))
+            lineTo(x(16.3f), x(15.8f))
+            cubicTo(x(15.9f), x(15.4f), x(15.4f), x(15.2f), x(14.9f), x(15.2f))
+            lineTo(x(9.1f), x(15.2f))
+            cubicTo(x(8.6f), x(15.2f), x(8.1f), x(15.4f), x(7.7f), x(15.8f))
+            lineTo(x(5.5f), x(17.8f))
+            cubicTo(x(5.1f), x(18.2f), x(4.6f), x(18.4f), x(4f), x(18.4f))
+            cubicTo(x(2.6f), x(18.4f), x(1.5f), x(17.2f), x(1.8f), x(15.7f))
+            lineTo(x(3.1f), x(10f))
+            cubicTo(x(3.5f), x(7.9f), x(5f), x(6.5f), x(7f), x(6.5f))
             close()
         }
         drawPath(
             path = body,
             color = tint,
-            style = Stroke(width = x(1.8f), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            style = Stroke(width = x(2f), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
-        drawLine(tint, androidx.compose.ui.geometry.Offset(x(4.5f), x(12.2f)), androidx.compose.ui.geometry.Offset(x(8.5f), x(12.2f)), x(1.8f), StrokeCap.Round)
-        drawLine(tint, androidx.compose.ui.geometry.Offset(x(6.5f), x(10.2f)), androidx.compose.ui.geometry.Offset(x(6.5f), x(14.2f)), x(1.8f), StrokeCap.Round)
-        drawCircle(
-            color = tint,
-            radius = x(1.05f),
-            center = androidx.compose.ui.geometry.Offset(x(16.7f), x(11.2f)),
-            style = Stroke(width = x(1.8f)),
-        )
-        drawCircle(
-            color = tint,
-            radius = x(1.05f),
-            center = androidx.compose.ui.geometry.Offset(x(18.8f), x(13.3f)),
-            style = Stroke(width = x(1.8f)),
-        )
+        drawLine(tint, androidx.compose.ui.geometry.Offset(x(5.5f), x(11f)), androidx.compose.ui.geometry.Offset(x(9.5f), x(11f)), x(2f), StrokeCap.Round)
+        drawLine(tint, androidx.compose.ui.geometry.Offset(x(7.5f), x(9f)), androidx.compose.ui.geometry.Offset(x(7.5f), x(13f)), x(2f), StrokeCap.Round)
+        drawCircle(tint, radius = x(0.85f), center = androidx.compose.ui.geometry.Offset(x(16.4f), x(10.5f)))
+        drawCircle(tint, radius = x(0.85f), center = androidx.compose.ui.geometry.Offset(x(18.5f), x(12.5f)))
     }
 }
 

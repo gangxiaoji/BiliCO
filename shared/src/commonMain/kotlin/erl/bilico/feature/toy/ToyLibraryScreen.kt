@@ -1,5 +1,6 @@
 package erl.bilico.feature.toy
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -35,7 +36,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +76,9 @@ import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private val TOY_CATEGORIES = listOf(
     "ALL" to "全部",
@@ -487,6 +497,11 @@ private fun ToyEntryCard(
     onRetryFavoriteState: () -> Unit,
     onFavoriteClick: () -> Unit,
 ) {
+    val favoriteActionDescription = when {
+        !loggedIn -> "登录后收藏 ${entry.title}"
+        favorite == true -> "取消收藏 ${entry.title}"
+        else -> "收藏 ${entry.title}"
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(10.dp),
@@ -538,21 +553,7 @@ private fun ToyEntryCard(
                     color = COUITheme.colorScheme.onSurfaceSecondary,
                     maxLines = 1,
                 )
-                when {
-                    !loggedIn -> TextButton(text = "登录后收藏", onClick = onFavoriteClick)
-                    favorite != null -> TextButton(
-                        text = when {
-                            favoriteBusy -> "保存中…"
-                            favorite -> "★ 已收藏 · 点击取消"
-                            else -> "☆ 收藏"
-                        },
-                        onClick = onFavoriteClick,
-                    )
-                    checkingFavorite -> Text("正在核对收藏状态…", fontSize = 12.sp, color = COUITheme.colorScheme.onSurfaceSecondary)
-                    favoriteError != null -> TextButton(text = "收藏状态未知 · 重试", onClick = onRetryFavoriteState)
-                    else -> Text("收藏状态未知", fontSize = 12.sp, color = COUITheme.colorScheme.onSurfaceSecondary)
-                }
-                if (favoriteError != null && favorite != null) {
+                if (favoriteError != null) {
                     Text(
                         text = favoriteError,
                         fontSize = 11.sp,
@@ -562,6 +563,50 @@ private fun ToyEntryCard(
                     )
                 }
             }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(SquircleShape(12.dp))
+                    .clickable(
+                        enabled = !favoriteBusy && !checkingFavorite,
+                        role = Role.Button,
+                        onClick = {
+                            when {
+                                !loggedIn -> onFavoriteClick()
+                                favorite == null -> onRetryFavoriteState()
+                                else -> onFavoriteClick()
+                            }
+                        },
+                    )
+                    .semantics { contentDescription = favoriteActionDescription },
+                contentAlignment = Alignment.Center,
+            ) {
+                ToyFavoriteIcon(favorite = favorite == true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToyFavoriteIcon(favorite: Boolean) {
+    val tint = COUITheme.colorScheme.onSurface
+    Canvas(Modifier.size(24.dp)) {
+        val center = size.minDimension / 2f
+        val outerRadius = center * 0.88f
+        val innerRadius = outerRadius * 0.43f
+        val star = Path()
+        repeat(10) { point ->
+            val angle = PI * point / 5.0 - PI / 2.0
+            val radius = if (point % 2 == 0) outerRadius else innerRadius
+            val x = center + cos(angle).toFloat() * radius
+            val y = center + sin(angle).toFloat() * radius
+            if (point == 0) star.moveTo(x, y) else star.lineTo(x, y)
+        }
+        star.close()
+        if (favorite) {
+            drawPath(star, tint)
+        } else {
+            drawPath(star, tint, style = Stroke(width = 1.8.dp.toPx()))
         }
     }
 }
