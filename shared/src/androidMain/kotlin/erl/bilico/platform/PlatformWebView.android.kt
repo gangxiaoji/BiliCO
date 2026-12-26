@@ -167,19 +167,21 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
     function realSource(source) {
         return source && sourceTargets.get(source) || source;
     }
-    function toyFrame() {
-        var frame = document.querySelector("iframe");
-        if (!frame) return null;
-        try {
-            if (new URL(frame.src, location.href).origin !== toyOrigin) return null;
-        } catch (e) { return null; }
-        return frame;
+    function isTrustedToyFrameSource(source) {
+        var frames = document.querySelectorAll("iframe");
+        for (var i = 0; i < frames.length; i++) {
+            var frame = frames[i];
+            try {
+                if (new URL(frame.src, location.href).origin === toyOrigin &&
+                    realSource(source) === frame.contentWindow) return true;
+            } catch (e) {}
+        }
+        return false;
     }
     function trustedToyMessage(event) {
         if (location.origin !== "https://www.bilibili.com" ||
             location.pathname.indexOf("/toy/") !== 0 || event.origin !== toyOrigin) return false;
-        var frame = toyFrame();
-        return !!frame && realSource(event.source) === frame.contentWindow;
+        return isTrustedToyFrameSource(event.source);
     }
     function validRpcId(id) {
         return (typeof id === "string" && id.length > 0 && id.length <= 128) ||
@@ -543,11 +545,26 @@ actual fun RichBiliWebView(
                     val text = message.message()
                     if (text.startsWith(BILI_TOY_DIAGNOSTIC_PREFIX)) {
                         val payload = text.removePrefix(BILI_TOY_DIAGNOSTIC_PREFIX)
-                        parseTrustedToyAction(payload, message.sourceId(), activeMainFrameUrl)
-                            ?.let {
-                                toyActionRequest = it
-                                return true
+                        val nativeAction = runCatching { org.json.JSONObject(payload) }
+                            .getOrNull()
+                            ?.takeIf { it.optString("event") == "native-action" }
+                        if (nativeAction != null) {
+                            val actionName = nativeAction.optString("action")
+                                .takeIf { it in setOf("video", "author") } ?: "other"
+                            val action = parseTrustedToyAction(payload, message.sourceId(), activeMainFrameUrl)
+                            val sourceHost = safeToyDiagnosticHost(message.sourceId())
+                            val pageHost = safeToyDiagnosticHost(activeMainFrameUrl)
+                            if (action != null) {
+                                recordToyDiagnostic(controller, "toy-action accepted action=$actionName")
+                                toyActionRequest = action
+                            } else {
+                                recordToyDiagnostic(
+                                    controller,
+                                    "toy-action rejected action=$actionName source=$sourceHost page=$pageHost",
+                                )
                             }
+                            return true
+                        }
                         normalizeToyDiagnosticMessage(payload)
                             ?.let { recordToyDiagnostic(controller, it) }
                         return true
