@@ -24,6 +24,10 @@ internal fun isCurrentToySquareSnapshot(
     currentPageUrl: String,
 ): Boolean = capturedGeneration == currentGeneration && capturedPageUrl == currentPageUrl
 
+/** Retain the events that triggered a reload or fallback within the official square. */
+internal fun shouldPreserveToySquareNavigationLog(previousUrl: String?, nextUrl: String?): Boolean =
+    ToySquarePopupPolicy.isSquarePage(previousUrl) && ToySquarePopupPolicy.isSquarePage(nextUrl)
+
 internal data class ToySquareTouchScope(
     val activePageIsSquare: Boolean,
     val webViewPageIsSquare: Boolean,

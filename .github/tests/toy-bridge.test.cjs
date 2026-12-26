@@ -25,6 +25,17 @@ function testWebViewTouchObserverUsesDispatchWithoutConsuming() {
   assert.match(kotlinSource, /square dispatch-touch=\$actionName active-square=/);
 }
 
+function testSquareGateCompatibilityIsWiredOnlyToAndroidSquarePages() {
+  assert.match(kotlinSource,
+    /if \(ToySquarePopupPolicy\.isSquarePage\(pageUrl\)\) \{\s*return listOfNotNull\(bridgeScript, BILI_TOY_SQUARE_GATE_COMPAT_JS\)/,
+    'Android must attach the gate workaround to official square pages');
+  assert.match(kotlinSource,
+    /pageUrl == activeMainFrameUrl && pageUrl == view\.url[\s\S]*?view\.evaluateJavascript\(BILI_TOY_SQUARE_GATE_COMPAT_JS, null\)/,
+    'the finished-page retry is restricted to the active square document');
+  assert.match(kotlinSource, /hasUserGesture = hasUserGesture/,
+    'the existing trusted gesture requirement must remain on Toy scheme navigation');
+}
+
 const scriptMatch = kotlinSource.match(
   /private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """([\s\S]*?)"""\.trimIndent\(\)/,
 );
@@ -676,6 +687,7 @@ function testNativeBridgeUnavailableAndTokenMismatch() {
 }
 
 testWebViewTouchObserverUsesDispatchWithoutConsuming();
+testSquareGateCompatibilityIsWiredOnlyToAndroidSquarePages();
 testVideoNavigationAndTrustBoundaries();
 testToySquareOpenShimRoutingAndAllowlist();
 testAppBridgeV2TopLevelCallbackAndToyScheme();

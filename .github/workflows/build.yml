@@ -96,6 +96,10 @@ jobs:
         working-directory: BiliCO
         run: node .github/tests/toy-bridge.test.cjs
 
+      - name: Test Toy square gate in headless Chrome
+        working-directory: BiliCO
+        run: node .github/tests/toy-square-gate-browser.test.cjs
+
       - name: Decode Android keystore
         working-directory: BiliCO
         env:
