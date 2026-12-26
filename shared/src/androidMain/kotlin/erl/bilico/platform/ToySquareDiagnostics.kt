@@ -24,6 +24,25 @@ internal fun isCurrentToySquareSnapshot(
     currentPageUrl: String,
 ): Boolean = capturedGeneration == currentGeneration && capturedPageUrl == currentPageUrl
 
+internal data class ToySquareTouchScope(
+    val activePageIsSquare: Boolean,
+    val webViewPageIsSquare: Boolean,
+    val urlsMatch: Boolean,
+) {
+    val shouldRecord: Boolean get() = activePageIsSquare || webViewPageIsSquare
+    val canReadSnapshot: Boolean get() = activePageIsSquare && webViewPageIsSquare && urlsMatch
+}
+
+internal fun toySquareTouchScope(activePageUrl: String?, webViewPageUrl: String?): ToySquareTouchScope {
+    val activeIsSquare = ToySquarePopupPolicy.isSquarePage(activePageUrl)
+    val webViewIsSquare = ToySquarePopupPolicy.isSquarePage(webViewPageUrl)
+    return ToySquareTouchScope(
+        activePageIsSquare = activeIsSquare,
+        webViewPageIsSquare = webViewIsSquare,
+        urlsMatch = !activePageUrl.isNullOrBlank() && activePageUrl == webViewPageUrl,
+    )
+}
+
 /** Returns only one fixed category; callers must never log the URI components themselves. */
 internal fun toySquareNonHttpSchemeCategory(scheme: String?, host: String?, path: String?): String {
     val safeScheme = scheme.orEmpty().lowercase()
