@@ -48,6 +48,14 @@ function testToySquareOpenShimRoutingAndAllowlist() {
   function runSquareShim({ origin = PAGE_ORIGIN, pathname = '/btoy/square/' } = {}) {
     const originalOpenCalls = [];
     const consoleLines = [];
+    const documentListeners = new Map();
+    const document = {
+      addEventListener(type, listener) {
+        const listeners = documentListeners.get(type) || [];
+        listeners.push(listener);
+        documentListeners.set(type, listeners);
+      },
+    };
     const location = {
       origin,
       pathname,
@@ -64,10 +72,11 @@ function testToySquareOpenShimRoutingAndAllowlist() {
     vm.runInNewContext(squareShimScript, {
       window,
       location,
+      document,
       URL,
       console: { log(line) { consoleLines.push(line); } },
     }, { filename: 'BILI_TOY_SQUARE_LAUNCH_SHIM_JS' });
-    return { consoleLines, location, originalOpenCalls, window };
+    return { consoleLines, documentListeners, location, originalOpenCalls, window };
   }
 
   const official = runSquareShim();
@@ -86,6 +95,35 @@ function testToySquareOpenShimRoutingAndAllowlist() {
   );
   assert.equal(official.originalOpenCalls.length, 0);
   assert.ok(official.consoleLines.includes('BILI_TOY_SQUARE_DIAG:launch-routed'));
+  const control = { tagName: 'BUTTON', textContent: 'private toy title must not be logged' };
+  const target = { closest: () => control };
+  for (const listener of official.documentListeners.get('pointerdown') || []) {
+    listener({ isTrusted: true, target });
+    listener({ isTrusted: false, target });
+  }
+  for (const listener of official.documentListeners.get('click') || []) {
+    listener({ isTrusted: true, target });
+    listener({ isTrusted: false, target });
+  }
+  assert.ok(official.consoleLines.includes(
+    'BILI_TOY_SQUARE_DIAG:{"event":"ui-pointerdown","control":"button"}',
+  ));
+  assert.ok(official.consoleLines.includes(
+    'BILI_TOY_SQUARE_DIAG:{"event":"ui-click","control":"button"}',
+  ));
+  assert.equal(official.consoleLines.filter((line) => line.includes('"event":"ui-pointerdown"')).length, 1,
+    'untrusted synthetic pointer events are not reported');
+  assert.equal(official.consoleLines.filter((line) => line.includes('"event":"ui-click"')).length, 1,
+    'untrusted synthetic click events are not reported');
+  assert.ok(official.consoleLines.every((line) => !line.includes(control.textContent)),
+    'control labels and page content are never included in telemetry');
+  for (const listener of official.documentListeners.get('click') || []) {
+    listener({ isTrusted: true, target: { closest: () => null } });
+  }
+  assert.ok(official.consoleLines.includes(
+    'BILI_TOY_SQUARE_DIAG:{"event":"ui-click","control":"other"}',
+  ),
+    'trusted taps on non-semantic card containers remain observable');
 
   for (const pathname of ['/h5/btoy/square/', '/h5/btoy/square/recommend']) {
     const mobile = runSquareShim({ pathname });

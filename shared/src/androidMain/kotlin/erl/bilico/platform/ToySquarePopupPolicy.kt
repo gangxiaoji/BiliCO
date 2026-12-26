@@ -26,8 +26,16 @@ internal object ToySquarePopupPolicy {
     }
 
     /** The H5 plaza launches bilibili://toy/detail/{slug}; never use its host as a URL. */
-    fun toyUrlForScheme(sourceUrl: String?, rawScheme: String?): String? {
-        if (!isSquarePage(sourceUrl)) return null
+    fun toyUrlForScheme(
+        sourceUrl: String?,
+        activeUrl: String?,
+        rawScheme: String?,
+        isMainFrame: Boolean,
+        hasUserGesture: Boolean,
+    ): String? {
+        if (!isMainFrame || !hasUserGesture || sourceUrl.isNullOrBlank() ||
+            sourceUrl != activeUrl || !isSquarePage(sourceUrl)
+        ) return null
         val uri = runCatching { URI(rawScheme ?: return null) }.getOrNull() ?: return null
         if (!"bilibili".equals(uri.scheme, ignoreCase = true) || uri.rawAuthority != "toy" ||
             uri.isOpaque || uri.rawFragment != null

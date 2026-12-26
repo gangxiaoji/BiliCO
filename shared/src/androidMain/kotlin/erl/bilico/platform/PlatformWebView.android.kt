@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
@@ -461,6 +462,21 @@ private fun safeToyDiagnosticHost(rawUrlOrOrigin: String?): String {
     return host?.takeIf { it in BILI_TOY_DIAGNOSTIC_HOSTS } ?: "other"
 }
 
+private fun safeToyResourceType(uri: Uri, mimeType: String? = null): String {
+    val path = uri.path.orEmpty().lowercase()
+    val mime = mimeType.orEmpty().substringBefore(';').lowercase()
+    return when {
+        path.endsWith(".js") || path.endsWith(".mjs") || mime in setOf("text/javascript", "application/javascript", "application/ecmascript") -> "script"
+        path.endsWith(".css") || mime == "text/css" -> "style"
+        path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".jpeg") ||
+            path.endsWith(".webp") || path.endsWith(".gif") || path.endsWith(".svg") ||
+            path.endsWith(".avif") || mime.startsWith("image/") -> "image"
+        path.endsWith(".woff") || path.endsWith(".woff2") || path.endsWith(".ttf") ||
+            path.endsWith(".otf") || mime.startsWith("font/") -> "font"
+        else -> "other"
+    }
+}
+
 private fun normalizeToyDiagnosticMessage(raw: String): String? {
     val record = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return null
     return when (record.optString("event")) {
@@ -520,10 +536,15 @@ private fun normalizeToyDiagnosticMessage(raw: String): String? {
 }
 
 /** Square shim console events are sanitized diagnostics only; they never authorize native actions. */
-private fun normalizeToySquareDiagnosticMessage(raw: String): String? = when (raw) {
-    "shim-installed" -> "toy-square launch-shim=installed"
-    "launch-routed" -> "toy-square launch=forwarded-to-current-webview"
-    else -> null
+private fun normalizeToySquareDiagnosticMessage(raw: String): String? {
+    when (raw) {
+        "shim-installed" -> return "toy-square launch-shim=installed"
+        "launch-routed" -> return "toy-square launch=forwarded-to-current-webview"
+    }
+    val record = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return null
+    val event = record.optString("event").takeIf { it in setOf("ui-pointerdown", "ui-click") } ?: return null
+    val control = record.optString("control").takeIf { it in setOf("button", "a", "role-button", "other") } ?: return null
+    return "toy-square $event control=$control"
 }
 
 private fun recordToyDiagnostic(controller: BiliWebViewController, message: String) {
@@ -788,15 +809,32 @@ actual fun RichBiliWebView(
                         return false
                     }
                     val sourceUrl = view.url
-                    val toyTarget = if (request.isForMainFrame && sourceUrl == activeMainFrameUrl) {
-                        ToySquarePopupPolicy.toyUrlForScheme(sourceUrl, uri.toString())
-                    } else null
-                    if (toyTarget != null) {
-                        pendingToySquareLaunchLog = true
-                        recordToyDiagnostic(controller, "square toy-scheme=forwarded")
-                        view.settings.userAgentString = userAgentForPage(toyTarget, userAgent)
-                        view.loadUrl(toyTarget)
-                        return true
+                    val isToySquareScheme = scheme == "bilibili" && uri.host == "toy" &&
+                        uri.path.orEmpty().startsWith("/detail/")
+                    if (isToySquareScheme) {
+                        val hasUserGesture = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && request.hasGesture()
+                        val toyTarget = ToySquarePopupPolicy.toyUrlForScheme(
+                            sourceUrl = sourceUrl,
+                            activeUrl = activeMainFrameUrl,
+                            rawScheme = uri.toString(),
+                            isMainFrame = request.isForMainFrame,
+                            hasUserGesture = hasUserGesture,
+                        )
+                        if (toyTarget != null) {
+                            pendingToySquareLaunchLog = true
+                            recordToyDiagnostic(controller, "square toy-scheme=forwarded")
+                            view.settings.userAgentString = userAgentForPage(toyTarget, userAgent)
+                            view.loadUrl(toyTarget)
+                            return true
+                        }
+                        val reason = when {
+                            !request.isForMainFrame -> "not-main-frame"
+                            sourceUrl != activeMainFrameUrl -> "stale-source"
+                            !ToySquarePopupPolicy.isSquarePage(sourceUrl) -> "untrusted-source"
+                            !hasUserGesture -> "no-user-gesture"
+                            else -> "invalid-target"
+                        }
+                        recordToyDiagnostic(controller, "square toy-scheme=rejected reason=$reason")
                     }
                     if (scheme == "bilibili" && uri.host == "browser" && uri.path?.contains("close") == true) {
                         currentOnClose()
@@ -812,16 +850,18 @@ actual fun RichBiliWebView(
                     request: WebResourceRequest,
                     error: WebResourceError,
                 ) {
+                    val host = safeToyDiagnosticHost(request.url.toString())
+                    val resourceType = safeToyResourceType(request.url)
                     if (request.isForMainFrame || error.errorCode != 0) {
                         Log.w(
                             "BiliWebView",
-                            "error url=${request.url} code=${error.errorCode} desc=${error.description}",
+                            "error host=$host type=$resourceType code=${error.errorCode} mainFrame=${request.isForMainFrame}",
                         )
                     }
-                    if (controller.toyDiagnosticsEnabled && safeToyDiagnosticHost(request.url.toString()) != "other") {
+                    if (controller.toyDiagnosticsEnabled && host != "other") {
                         recordToyDiagnostic(
                             controller,
-                            "resource-error host=${safeToyDiagnosticHost(request.url.toString())} code=${error.errorCode} mainFrame=${request.isForMainFrame}",
+                            "resource-error host=$host type=$resourceType code=${error.errorCode} mainFrame=${request.isForMainFrame}",
                         )
                     }
                 }
@@ -832,17 +872,19 @@ actual fun RichBiliWebView(
                     errorResponse: WebResourceResponse,
                 ) {
                     if (errorResponse.statusCode >= 400) {
+                        val uri = request.url
+                        val host = safeToyDiagnosticHost(uri.toString())
+                        val resourceType = safeToyResourceType(uri, errorResponse.mimeType)
                         Log.w(
                             "BiliWebView",
-                            "httpError url=${request.url} status=${errorResponse.statusCode}",
+                            "httpError host=$host type=$resourceType status=${errorResponse.statusCode} mainFrame=${request.isForMainFrame}",
                         )
-                        val uri = request.url
                         if (controller.toyDiagnosticsEnabled && uri.path == BILI_TOY_RELATION_PATH) {
                             recordToyDiagnostic(controller, "relation-api http-error status=${errorResponse.statusCode}")
-                        } else if (controller.toyDiagnosticsEnabled && request.isForMainFrame) {
+                        } else if (controller.toyDiagnosticsEnabled && host != "other") {
                             recordToyDiagnostic(
                                 controller,
-                                "main-frame http-error host=${safeToyDiagnosticHost(uri.toString())} status=${errorResponse.statusCode}",
+                                "resource-http-error host=$host type=$resourceType status=${errorResponse.statusCode} mainFrame=${request.isForMainFrame}",
                             )
                         }
                     }
