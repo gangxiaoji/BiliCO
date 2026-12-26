@@ -30,7 +30,6 @@ import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlin.math.roundToInt
-import kotlin.random.Random
 
 private val FollowingEntryWidth = 76.dp
 
@@ -132,20 +131,22 @@ internal fun DynamicFollowingBar(
     }
 }
 
-private data class AvatarPlacement(
+internal data class AvatarPlacement(
     val x: Int,
     val y: Int,
     val size: Int,
 )
 
-private fun avatarPlacement(follow: DynamicFollowUser, index: Int): AvatarPlacement {
-    val random = Random((follow.user.mid xor (index.toLong() * 31L)).toInt())
-    return AvatarPlacement(
-        x = random.nextInt(-9, 10),
-        y = random.nextInt(-9, 10),
-        size = random.nextInt(20, 33),
-    )
-}
+private val AllDynamicsAvatarPlacements = listOf(
+    AvatarPlacement(x = -13, y = -9, size = 22),
+    AvatarPlacement(x = 11, y = -13, size = 22),
+    AvatarPlacement(x = -1, y = 0, size = 24),
+    AvatarPlacement(x = 13, y = 10, size = 22),
+    AvatarPlacement(x = -12, y = 13, size = 22),
+)
+
+internal fun allDynamicsAvatarPlacements(count: Int): List<AvatarPlacement> =
+    AllDynamicsAvatarPlacements.take(count.coerceIn(0, AllDynamicsAvatarPlacements.size))
 
 @Composable
 private fun AllDynamicsAvatarStack(users: List<DynamicFollowUser>) {
@@ -174,9 +175,10 @@ private fun AllDynamicsAvatarStack(users: List<DynamicFollowUser>) {
                 }
             }
         } else {
+            val placements = allDynamicsAvatarPlacements(previewUsers.size)
             previewUsers.indices.reversed().forEach { index ->
                 val follow = previewUsers[index]
-                val placement = avatarPlacement(follow, index)
+                val placement = placements[index]
                 Box(
                     modifier = Modifier
                         .offset(x = placement.x.dp, y = placement.y.dp)
