@@ -35,6 +35,37 @@ class ToySquareDiagnosticsTest {
     }
 
     @Test
+    fun touchLoggingDoesNotRequireActiveAndWebViewUrlsToMatch() {
+        val activeSquareWithDifferentViewUrl = toySquareTouchScope(
+            "https://www.bilibili.com/h5/btoy/square/",
+            "https://www.bilibili.com/h5/btoy/square/?tab=all",
+        )
+        assertTrue(activeSquareWithDifferentViewUrl.shouldRecord)
+        assertFalse(activeSquareWithDifferentViewUrl.urlsMatch)
+        assertFalse(activeSquareWithDifferentViewUrl.canReadSnapshot)
+
+        val viewStillShowsSquareWhileActiveUrlChanged = toySquareTouchScope(
+            "https://www.bilibili.com/video/",
+            "https://www.bilibili.com/h5/btoy/square/",
+        )
+        assertTrue(viewStillShowsSquareWhileActiveUrlChanged.shouldRecord)
+        assertFalse(viewStillShowsSquareWhileActiveUrlChanged.canReadSnapshot)
+
+        val currentSquarePage = toySquareTouchScope(
+            "https://www.bilibili.com/h5/btoy/square/",
+            "https://www.bilibili.com/h5/btoy/square/",
+        )
+        assertTrue(currentSquarePage.shouldRecord)
+        assertTrue(currentSquarePage.canReadSnapshot)
+
+        val unrelatedPages = toySquareTouchScope(
+            "https://www.bilibili.com/video/",
+            "https://www.bilibili.com/toy/game/",
+        )
+        assertFalse(unrelatedPages.shouldRecord)
+    }
+
+    @Test
     fun nonHttpSchemeDiagnosticsExposeOnlyFixedCategories() {
         assertEquals(
             "bilibili-toy-detail",
