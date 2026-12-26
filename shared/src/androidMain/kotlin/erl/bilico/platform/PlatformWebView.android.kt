@@ -3,10 +3,15 @@ package erl.bilico.platform
 import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.text.format.DateFormat
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -31,6 +36,104 @@ private val DEFAULT_COOKIE_DOMAINS = listOf(
     "https://api.bilibili.com",
     "https://m.bilibili.com",
 )
+
+private const val BILI_TOY_DIAGNOSTIC_PREFIX = "BILI_TOY_DIAG:"
+private const val BILI_TOY_RELATION_PATH = "/x/toy/sdk/author/relation"
+private val BILI_TOY_DIAGNOSTIC_HOSTS = setOf(
+    "www.bilibili.com",
+    "www.bilibilitoy.com",
+    "api.bilibili.com",
+    "s1.hdslb.com",
+)
+
+private val BILI_TOY_DIAGNOSTICS_JS = """
+(function() {
+    if (window.__biliToyDiagnosticsInstalled) return;
+    window.__biliToyDiagnosticsInstalled = true;
+    var prefix = "BILI_TOY_DIAG:";
+    function emit(record) {
+        try { console.log(prefix + JSON.stringify(record)); } catch (e) {}
+    }
+    function parseMessage(raw) {
+        if (typeof raw === "string") {
+            try { return JSON.parse(raw); } catch (e) { return null; }
+        }
+        return raw && typeof raw === "object" ? raw : null;
+    }
+    function hostForOrigin(origin) {
+        try { return new URL(origin).hostname; } catch (e) { return "other"; }
+    }
+    emit({event: "monitor-installed", host: location.hostname,
+          biliAppUA: /BiliApp\//i.test(navigator.userAgent)});
+    window.addEventListener("message", function(event) {
+        var message = parseMessage(event.data);
+        if (!message || message.ns !== "toy-sdk-rpc") return;
+        var record = {
+            event: "rpc-in",
+            type: typeof message.type === "string" ? message.type : "other",
+            origin: hostForOrigin(event.origin)
+        };
+        var data = message.data || message.payload || message.request;
+        if (data && typeof data === "object") {
+            if (typeof data.kind === "string") record.kind = data.kind;
+            if (typeof data.method === "string") record.method = data.method;
+        }
+        if (typeof message.kind === "string") record.kind = message.kind;
+        if (typeof message.method === "string") record.method = message.method;
+        emit(record);
+    }, true);
+})();
+""".trimIndent()
+
+private fun safeToyDiagnosticHost(rawUrlOrOrigin: String?): String {
+    val raw = rawUrlOrOrigin.orEmpty()
+    val host = runCatching {
+        Uri.parse(raw).host?.lowercase() ?: raw.substringBefore('/').substringBefore(':').lowercase()
+    }.getOrNull()
+    return host?.takeIf { it in BILI_TOY_DIAGNOSTIC_HOSTS } ?: "other"
+}
+
+private fun normalizeToyDiagnosticMessage(raw: String): String? {
+    val record = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return null
+    return when (record.optString("event")) {
+        "monitor-installed" -> {
+            val host = safeToyDiagnosticHost(record.optString("host"))
+            "js-monitor host=$host biliAppUA=${record.optBoolean("biliAppUA")}"
+        }
+        "rpc-in" -> {
+            val type = record.optString("type").takeIf {
+                it in setOf("ready", "hello", "request", "response")
+            } ?: "other"
+            val kindValue = record.optString("kind").ifBlank { record.optString("method") }
+            val kind = kindValue.takeIf {
+                it in setOf("authorRelation", "getAuthorRelation", "toy.getAuthorRelation")
+            } ?: if (kindValue.isBlank()) "-" else "other"
+            "toy-rpc rx type=$type origin=${safeToyDiagnosticHost(record.optString("origin"))} kind=$kind"
+        }
+        else -> null
+    }
+}
+
+private fun recordToyDiagnostic(controller: BiliWebViewController, message: String) {
+    val timestamp = DateFormat.format("HH:mm:ss.SSS", System.currentTimeMillis())
+    val line = "$timestamp $message"
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+        controller.appendToyDiagnosticLog(line)
+    } else {
+        Handler(Looper.getMainLooper()).post { controller.appendToyDiagnosticLog(line) }
+    }
+}
+
+private fun classifyToyConsoleError(message: String): String {
+    val lower = message.lowercase()
+    return when {
+        "timeout" in lower || "timed out" in lower -> "timeout"
+        "issupport" in lower || "is support" in lower -> "isSupport"
+        "authorrelation" in lower -> "authorRelation"
+        "rpc" in lower || "postmessage" in lower -> "rpc"
+        else -> "js-error"
+    }
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -98,11 +201,42 @@ actual fun RichBiliWebView(
                 override fun onReceivedTitle(view: WebView?, title: String?) {
                     if (!title.isNullOrBlank()) currentOnTitle(title)
                 }
+
+                override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                    val text = message.message()
+                    if (text.startsWith(BILI_TOY_DIAGNOSTIC_PREFIX)) {
+                        normalizeToyDiagnosticMessage(text.removePrefix(BILI_TOY_DIAGNOSTIC_PREFIX))
+                            ?.let { recordToyDiagnostic(controller, it) }
+                        return true
+                    }
+                    if (controller.toyDiagnosticsEnabled && message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        recordToyDiagnostic(
+                            controller,
+                            "console-error host=${safeToyDiagnosticHost(message.sourceId())} kind=${classifyToyConsoleError(text)}",
+                        )
+                        return true
+                    }
+                    return false
+                }
             }
             webViewClient = object : WebViewClient() {
                 private fun emitCookies(pageUrl: String?) {
                     val cookies = readAndroidWebCookies(domains, pageUrl)
                     if (cookies.isNotEmpty()) currentOnCookies(cookies)
+                }
+
+                override fun shouldInterceptRequest(
+                    view: WebView,
+                    request: WebResourceRequest,
+                ): WebResourceResponse? {
+                    val uri = request.url
+                    if (uri.host == "www.bilibili.com" && uri.path == BILI_TOY_RELATION_PATH) {
+                        recordToyDiagnostic(
+                            controller,
+                            "relation-api request method=${request.method} mainFrame=${request.isForMainFrame}",
+                        )
+                    }
+                    return super.shouldInterceptRequest(view, request)
                 }
 
                 override fun shouldOverrideUrlLoading(
@@ -139,6 +273,12 @@ actual fun RichBiliWebView(
                             "error url=${request.url} code=${error.errorCode} desc=${error.description}",
                         )
                     }
+                    if (controller.toyDiagnosticsEnabled && safeToyDiagnosticHost(request.url.toString()) != "other") {
+                        recordToyDiagnostic(
+                            controller,
+                            "resource-error host=${safeToyDiagnosticHost(request.url.toString())} code=${error.errorCode} mainFrame=${request.isForMainFrame}",
+                        )
+                    }
                 }
 
                 override fun onReceivedHttpError(
@@ -151,11 +291,29 @@ actual fun RichBiliWebView(
                             "BiliWebView",
                             "httpError url=${request.url} status=${errorResponse.statusCode}",
                         )
+                        val uri = request.url
+                        if (controller.toyDiagnosticsEnabled && uri.path == BILI_TOY_RELATION_PATH) {
+                            recordToyDiagnostic(controller, "relation-api http-error status=${errorResponse.statusCode}")
+                        } else if (controller.toyDiagnosticsEnabled && request.isForMainFrame) {
+                            recordToyDiagnostic(
+                                controller,
+                                "main-frame http-error host=${safeToyDiagnosticHost(uri.toString())} status=${errorResponse.statusCode}",
+                            )
+                        }
                     }
                 }
 
                 override fun onPageStarted(view: WebView, pageUrl: String?, favicon: Bitmap?) {
                     view.settings.userAgentString = userAgentForPage(pageUrl, userAgent)
+                    val toyPage = isBiliToyWebUrl(pageUrl.orEmpty())
+                    controller.setToyDiagnosticsEnabled(toyPage)
+                    if (toyPage) {
+                        controller.clearDiagnosticLogs()
+                        recordToyDiagnostic(
+                            controller,
+                            "page-start host=${safeToyDiagnosticHost(pageUrl)} biliAppUA=${view.settings.userAgentString.contains("BiliApp/", ignoreCase = true)}",
+                        )
+                    }
                     val script = bridgeScriptForPage(pageUrl, currentStartScript)
                     if (!script.isNullOrBlank()) {
                         view.evaluateJavascript(script, null)
@@ -172,6 +330,9 @@ actual fun RichBiliWebView(
                     if (!pageUrl.isNullOrBlank()) {
                         controller.currentUrl = pageUrl
                         currentOnUrl(pageUrl)
+                        if (isBiliToyWebUrl(pageUrl)) {
+                            recordToyDiagnostic(controller, "page-commit host=${safeToyDiagnosticHost(pageUrl)}")
+                        }
                     }
                     emitCookies(pageUrl)
                 }
@@ -181,6 +342,9 @@ actual fun RichBiliWebView(
                     if (!pageUrl.isNullOrBlank()) {
                         controller.currentUrl = pageUrl
                         currentOnUrl(pageUrl)
+                        if (isBiliToyWebUrl(pageUrl)) {
+                            recordToyDiagnostic(controller, "page-finished host=${safeToyDiagnosticHost(pageUrl)}")
+                        }
                     }
                     view.title?.takeIf { it.isNotBlank() }?.let(currentOnTitle)
                     emitCookies(pageUrl)
@@ -246,6 +410,7 @@ actual fun RichBiliWebView(
             readAndroidWebCookies(domains, webView.url)
         }
         onDispose {
+            controller.setToyDiagnosticsEnabled(false)
             controller.goBackAction = null
             controller.reloadAction = null
             controller.readCookiesAction = null
@@ -270,9 +435,13 @@ private fun userAgentForPage(pageUrl: String?, baseUserAgent: String): String {
     return "$baseUserAgent $BILI_APP_WEB_UA_SUFFIX"
 }
 
-private fun bridgeScriptForPage(pageUrl: String?, requestedScript: String?): String? =
-    requestedScript?.takeIf { it.isNotBlank() }
-        ?: BILI_APP_BRIDGE_SHIM_JS.takeIf { isBiliToyWebUrl(pageUrl.orEmpty()) }
+private fun bridgeScriptForPage(pageUrl: String?, requestedScript: String?): String? {
+    val isToyPage = isBiliToyWebUrl(pageUrl.orEmpty())
+    val bridgeScript = requestedScript?.takeIf { it.isNotBlank() }
+        ?: BILI_APP_BRIDGE_SHIM_JS.takeIf { isToyPage }
+    if (!isToyPage) return bridgeScript
+    return listOfNotNull(bridgeScript, BILI_TOY_DIAGNOSTICS_JS).joinToString("\n")
+}
 
 private fun syncAndroidWebCookies(cookies: Map<String, String>, domains: List<String>) {
     if (cookies.isEmpty()) return
