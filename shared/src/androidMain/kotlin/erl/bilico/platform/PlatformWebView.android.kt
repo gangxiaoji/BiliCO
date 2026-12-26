@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
-import android.text.format.DateFormat
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -40,6 +39,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val DEFAULT_COOKIE_DOMAINS = listOf(
     "https://www.bilibili.com",
@@ -72,6 +74,34 @@ private val BILI_TOY_DIAGNOSTIC_RPC_METHODS = setOf(
     "toy.getAuthorVideos", "toy.getAuthorRelation", "toy.getVideoUserActions",
 )
 private val BILI_TOY_DIAGNOSTIC_RPC_OPS = setOf("add", "remove", "get", "list", "my", "submit", "clear")
+
+// The official mobile square adds a transparent, full-screen open-app element for
+// ordinary mobile WebViews. Keep that element in place so the page does not recreate
+// it, but let pointer hit testing reach the actual Toy controls underneath.
+private val BILI_TOY_SQUARE_GATE_COMPAT_JS = """
+(function() {
+    try {
+        if (location.origin !== 'https://www.bilibili.com' ||
+            !/^\/(?:h5\/)?btoy\/square(?:\/|${'$'})/.test(location.pathname)) return;
+        var styleId = 'bilico-toy-square-gate-compat';
+        if (!document.getElementById(styleId)) {
+            var parent = document.head || document.documentElement;
+            if (!parent) return;
+            var style = document.createElement('style');
+            style.id = styleId;
+            style.textContent = 'plaza-open-app#plaza-external-open-app-gate { pointer-events: none !important; }';
+            parent.appendChild(style);
+            try { console.log('BILI_TOY_SQUARE_DIAG:gate-style-installed'); } catch (e) {}
+        }
+        var gate = document.getElementById('plaza-external-open-app-gate');
+        if (gate && String(gate.tagName).toLowerCase() === 'plaza-open-app' &&
+            !window.__biliToySquareGateDetected) {
+            window.__biliToySquareGateDetected = true;
+            try { console.log('BILI_TOY_SQUARE_DIAG:gate-detected'); } catch (e) {}
+        }
+    } catch (e) {}
+})();
+""".trimIndent()
 
 private val BILI_TOY_DIAGNOSTICS_JS = """
 (function() {
@@ -541,6 +571,8 @@ private fun normalizeToySquareDiagnosticMessage(raw: String): String? {
         "shim-installed" -> return "toy-square launch-shim=installed"
         "launch-routed" -> return "toy-square launch=forwarded-to-current-webview"
         "listeners-installed" -> return "toy-square ui-listeners=installed"
+        "gate-style-installed" -> return "toy-square app-gate-style=installed"
+        "gate-detected" -> return "toy-square app-gate=detected"
     }
     val record = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return null
     val event = record.optString("event").takeIf { it in setOf("ui-pointerdown", "ui-click") } ?: return null
@@ -549,7 +581,7 @@ private fun normalizeToySquareDiagnosticMessage(raw: String): String? {
 }
 
 private fun recordToyDiagnostic(controller: BiliWebViewController, message: String) {
-    val timestamp = DateFormat.format("HH:mm:ss.SSS", System.currentTimeMillis())
+    val timestamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
     val line = "$timestamp $message"
     if (Looper.myLooper() == Looper.getMainLooper()) {
         controller.appendToyDiagnosticLog(line)
@@ -992,7 +1024,9 @@ actual fun RichBiliWebView(
                 }
 
                 override fun onPageStarted(view: WebView, pageUrl: String?, favicon: Bitmap?) {
-                    val preserveSquareLaunchLog = pendingToySquareLaunchLog && isBiliToyWebUrl(pageUrl.orEmpty())
+                    val preserveSquareLaunchLog =
+                        (pendingToySquareLaunchLog && isBiliToyWebUrl(pageUrl.orEmpty())) ||
+                            shouldPreserveToySquareNavigationLog(activeMainFrameUrl, pageUrl)
                     toySquareSnapshotTracker.invalidate()
                     activeMainFrameUrl = pageUrl.orEmpty()
                     toyActionRequest = null
@@ -1038,6 +1072,11 @@ actual fun RichBiliWebView(
 
                 override fun onPageFinished(view: WebView, pageUrl: String?) {
                     updateActiveMainFrameUrl(pageUrl)
+                    if (ToySquarePopupPolicy.isSquarePage(pageUrl) &&
+                        pageUrl == activeMainFrameUrl && pageUrl == view.url
+                    ) {
+                        view.evaluateJavascript(BILI_TOY_SQUARE_GATE_COMPAT_JS, null)
+                    }
                     controller.canGoBack = view.canGoBack()
                     if (!pageUrl.isNullOrBlank()) {
                         controller.currentUrl = pageUrl
@@ -1179,6 +1218,9 @@ private class BiliToyNativeActionInterface(
 private fun bridgeScriptForPage(pageUrl: String?, requestedScript: String?, actionToken: String?): String? {
     val isToyPage = isBiliToyWebUrl(pageUrl.orEmpty())
     val bridgeScript = requestedScript?.takeIf { it.isNotBlank() }
+    if (ToySquarePopupPolicy.isSquarePage(pageUrl)) {
+        return listOfNotNull(bridgeScript, BILI_TOY_SQUARE_GATE_COMPAT_JS).joinToString("\n")
+    }
     if (!isToyPage) return bridgeScript
     val compatScript = BILI_TOY_ANDROID_BRIDGE_COMPAT_JS.replace(
         BILI_TOY_ACTION_TOKEN_PLACEHOLDER,

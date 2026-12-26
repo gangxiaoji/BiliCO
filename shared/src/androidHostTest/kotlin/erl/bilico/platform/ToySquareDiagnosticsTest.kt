@@ -35,6 +35,16 @@ class ToySquareDiagnosticsTest {
     }
 
     @Test
+    fun squareReloadsPreserveTheEventsThatPrecededNavigation() {
+        val mobileSquare = "https://www.bilibili.com/h5/btoy/square/"
+        assertTrue(shouldPreserveToySquareNavigationLog(mobileSquare, mobileSquare))
+        assertTrue(shouldPreserveToySquareNavigationLog(mobileSquare, "${mobileSquare}recommend?tab=all"))
+        assertFalse(shouldPreserveToySquareNavigationLog(mobileSquare, "https://www.bilibili.com/toy/game/"))
+        assertFalse(shouldPreserveToySquareNavigationLog("https://evil.example/h5/btoy/square/", mobileSquare))
+        assertFalse(shouldPreserveToySquareNavigationLog(mobileSquare, null))
+    }
+
+    @Test
     fun touchLoggingDoesNotRequireActiveAndWebViewUrlsToMatch() {
         val activeSquareWithDifferentViewUrl = toySquareTouchScope(
             "https://www.bilibili.com/h5/btoy/square/",
