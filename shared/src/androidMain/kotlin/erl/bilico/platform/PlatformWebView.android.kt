@@ -128,17 +128,97 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
     if (location.hostname !== "www.bilibili.com" || location.pathname.indexOf("/toy/") !== 0) return;
     if (window.__biliToyAndroidBridgeCompatInstalled) return;
     var bridge = window.biliInjectV2;
+    var prefix = "BILI_TOY_DIAG:";
     function emit(method, result) {
         try {
-            console.log("BILI_TOY_DIAG:" + JSON.stringify({
+            console.log(prefix + JSON.stringify({
                 event: "bridge-compat", method: method, result: result
             }));
+        } catch (e) {}
+    }
+    function emitRpcOut(type, result) {
+        try {
+            console.log(prefix + JSON.stringify({event: "rpc-out", type: type, result: result}));
         } catch (e) {}
     }
     if (!bridge || typeof bridge.postMessage !== "function") {
         emit("global.getAllSupport", "bridge-unavailable");
         return;
     }
+    function parseMessage(raw) {
+        if (typeof raw === "string") {
+            try { return JSON.parse(raw); } catch (e) { return null; }
+        }
+        return raw && typeof raw === "object" ? raw : null;
+    }
+    var sourceProxies = new WeakMap();
+    var listenerWrappers = new WeakMap();
+    var originalAddEventListener = window.addEventListener;
+    var originalRemoveEventListener = window.removeEventListener;
+    function proxiedSource(source) {
+        if (!source || (typeof source !== "object" && typeof source !== "function")) return source;
+        if (sourceProxies.has(source)) return sourceProxies.get(source);
+        var wrapped = new Proxy(source, {
+            get: function(target, property) {
+                if (property === "postMessage") {
+                    return function() {
+                        var outgoing = parseMessage(arguments[0]);
+                        var rpcType = outgoing && outgoing.ns === "toy-sdk-rpc" &&
+                            (outgoing.type === "hello" || outgoing.type === "response")
+                            ? outgoing.type : null;
+                        try {
+                            var sent = target.postMessage.apply(target, arguments);
+                            if (rpcType !== null) {
+                                emitRpcOut(rpcType, rpcType === "response" ? "response-sent" : "hello-sent");
+                            }
+                            return sent;
+                        } catch (e) {
+                            if (rpcType !== null) emitRpcOut(rpcType, "dispatch-error");
+                            throw e;
+                        }
+                    };
+                }
+                var value = Reflect.get(target, property, target);
+                return typeof value === "function" ? value.bind(target) : value;
+            }
+        });
+        sourceProxies.set(source, wrapped);
+        return wrapped;
+    }
+    function wrappedMessageEvent(event) {
+        var message = event && parseMessage(event.data);
+        if (!message || message.ns !== "toy-sdk-rpc" || !event.source) return event;
+        var source = proxiedSource(event.source);
+        return new Proxy(event, {
+            get: function(target, property) {
+                if (property === "source") return source;
+                var value = Reflect.get(target, property, target);
+                return typeof value === "function" ? value.bind(target) : value;
+            }
+        });
+    }
+    window.addEventListener = function(type, listener, options) {
+        if (type !== "message" || !listener ||
+            (typeof listener !== "function" && typeof listener !== "object")) {
+            return originalAddEventListener.call(this, type, listener, options);
+        }
+        var wrapped = listenerWrappers.get(listener);
+        if (!wrapped) {
+            wrapped = function(event) {
+                var proxiedEvent = wrappedMessageEvent(event);
+                if (typeof listener === "function") return listener.call(this, proxiedEvent);
+                if (listener && typeof listener.handleEvent === "function") {
+                    return listener.handleEvent.call(listener, proxiedEvent);
+                }
+            };
+            listenerWrappers.set(listener, wrapped);
+        }
+        return originalAddEventListener.call(this, type, wrapped, options);
+    };
+    window.removeEventListener = function(type, listener, options) {
+        var wrapped = type === "message" && listener ? listenerWrappers.get(listener) : null;
+        return originalRemoveEventListener.call(this, type, wrapped || listener, options);
+    };
     var originalPostMessage = bridge.postMessage;
     function reply(callbackId, value, method, result) {
         setTimeout(function() {
@@ -161,7 +241,15 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
             try { request = JSON.parse(raw); } catch (e) { request = null; }
         }
         var data = request && request.data;
-        var callbackId = data && data.callbackId;
+        if (typeof data === "string") {
+            try { data = JSON.parse(data); } catch (e) { data = null; }
+        }
+        var callbackId = request && request.callbackId != null
+            ? request.callbackId : data && data.callbackId;
+        var method = request && request.method;
+        if (method === "global.getAllSupport" || method === "toy.getAbilities") {
+            emit(method, callbackId != null ? "request-seen" : "request-no-callback-id");
+        }
         if (request && request.method === "global.getAllSupport" && callbackId != null) {
             reply(callbackId, {code: 0, data: {methods: [
                 "global.closeBrowser", "ability.openScheme", "ui.setScrollBounces",
@@ -177,6 +265,7 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
         return originalPostMessage.call(this, raw);
     };
     window.__biliToyAndroidBridgeCompatInstalled = true;
+    emit("global.getAllSupport", "bridge-hook-installed");
 })();
 """.trimIndent()
 
@@ -222,10 +311,18 @@ private fun normalizeToyDiagnosticMessage(raw: String): String? {
             val result = record.optString("result").takeIf {
                 it in setOf(
                     "toy.getAbilities-listed", "empty-native-abilities", "bridge-unavailable",
-                    "callback-unavailable", "callback-error",
+                    "callback-unavailable", "callback-error", "request-seen",
+                    "request-no-callback-id", "bridge-hook-installed",
                 )
             } ?: "other"
             "toy-bridge compat method=$method result=$result"
+        }
+        "rpc-out" -> {
+            val type = record.optString("type").takeIf { it in setOf("hello", "response") } ?: "other"
+            val result = record.optString("result").takeIf {
+                it in setOf("hello-sent", "response-sent", "dispatch-error")
+            } ?: "other"
+            "toy-rpc tx type=$type result=$result"
         }
         else -> null
     }
