@@ -963,7 +963,7 @@ actual fun RichBiliWebView(
                             }
                             consumed = true
                             if (ToySquarePopupPolicy.shouldForward(
-                                    sourceUrl, parent.url, activeMainFrameUrl, target,
+                                    sourceUrl.orEmpty(), parent.url, activeMainFrameUrl, target,
                                     request.method, request.isForMainFrame,
                                 )
                             ) {
