@@ -92,6 +92,10 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace :shared:testAndroidHostTest
 
+      - name: Run Android Toy bridge regression tests
+        working-directory: BiliCO
+        run: node .github/tests/toy-bridge.test.cjs
+
       - name: Decode Android keystore
         working-directory: BiliCO
         env:

@@ -19,11 +19,14 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -145,11 +148,86 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
         emit("global.getAllSupport", "bridge-unavailable");
         return;
     }
+    var toyOrigin = "https://www.bilibilitoy.com";
+    var pendingAuthorRelations = Object.create(null);
+    var pendingAuthorRelationOrder = [];
+    var authorPromptShown = false;
+    var authorPromptGeneration = 0;
+    var sourceTargets = new WeakMap();
+    window.__biliToyAndroidResetAuthorPrompt = function() {
+        authorPromptShown = false;
+        authorPromptGeneration += 1;
+    };
     function parseMessage(raw) {
         if (typeof raw === "string") {
             try { return JSON.parse(raw); } catch (e) { return null; }
         }
         return raw && typeof raw === "object" ? raw : null;
+    }
+    function realSource(source) {
+        return source && sourceTargets.get(source) || source;
+    }
+    function toyFrame() {
+        var frame = document.querySelector("iframe");
+        if (!frame) return null;
+        try {
+            if (new URL(frame.src, location.href).origin !== toyOrigin) return null;
+        } catch (e) { return null; }
+        return frame;
+    }
+    function trustedToyMessage(event) {
+        if (location.origin !== "https://www.bilibili.com" ||
+            location.pathname.indexOf("/toy/") !== 0 || event.origin !== toyOrigin) return false;
+        var frame = toyFrame();
+        return !!frame && realSource(event.source) === frame.contentWindow;
+    }
+    function validRpcId(id) {
+        return (typeof id === "string" && id.length > 0 && id.length <= 128) ||
+            (typeof id === "number" && isFinite(id));
+    }
+    function emitNativeAction(action, value) {
+        try {
+            var record = {event: "native-action", action: action};
+            if (action === "video") record.bvid = value;
+            if (action === "author") record.mid = value;
+            console.log(prefix + JSON.stringify(record));
+        } catch (e) {}
+    }
+    function rememberAuthorRequest(id, source) {
+        var key = String(id), now = Date.now();
+        for (var i = pendingAuthorRelationOrder.length - 1; i >= 0; i--) {
+            var old = pendingAuthorRelationOrder[i];
+            if (!pendingAuthorRelations[old] || now - pendingAuthorRelations[old].time > 30000) {
+                delete pendingAuthorRelations[old];
+                pendingAuthorRelationOrder.splice(i, 1);
+            }
+        }
+        pendingAuthorRelations[key] = {
+            source: source, time: now, generation: authorPromptGeneration
+        };
+        pendingAuthorRelationOrder.push(key);
+        while (pendingAuthorRelationOrder.length > 64) {
+            delete pendingAuthorRelations[pendingAuthorRelationOrder.shift()];
+        }
+    }
+    function inspectAuthorResponse(target, message) {
+        if (!message || message.ns !== "toy-sdk-rpc" || message.type !== "response" ||
+            !validRpcId(message.id)) return;
+        var key = String(message.id), pending = pendingAuthorRelations[key];
+        if (!pending) return;
+        delete pendingAuthorRelations[key];
+        var index = pendingAuthorRelationOrder.indexOf(key);
+        if (index >= 0) pendingAuthorRelationOrder.splice(index, 1);
+        if (pending.source !== target || Date.now() - pending.time > 30000 ||
+            pending.generation !== authorPromptGeneration || authorPromptShown) return;
+        var payload = message.payload;
+        var relation = payload && payload.ok === true ? payload.data : null;
+        var relationData = relation && relation.status === "ok" ? relation.data : null;
+        var mid = window.__TOY_META__ && Number(window.__TOY_META__.author_mid);
+        if (!relationData || relationData.isFollowing !== false || relationData.isAuthor !== false ||
+            !Number.isSafeInteger(mid) || mid <= 0) return;
+        authorPromptShown = true;
+        emitNativeAction("author", mid);
     }
     var sourceProxies = new WeakMap();
     var listenerWrappers = new WeakMap();
@@ -167,6 +245,7 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
                             (outgoing.type === "hello" || outgoing.type === "response")
                             ? outgoing.type : null;
                         try {
+                            inspectAuthorResponse(target, outgoing);
                             var sent = target.postMessage.apply(target, arguments);
                             if (rpcType !== null) {
                                 emitRpcOut(rpcType, rpcType === "response" ? "response-sent" : "hello-sent");
@@ -182,6 +261,7 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
                 return typeof value === "function" ? value.bind(target) : value;
             }
         });
+        sourceTargets.set(wrapped, source);
         sourceProxies.set(source, wrapped);
         return wrapped;
     }
@@ -219,6 +299,28 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
         var wrapped = type === "message" && listener ? listenerWrappers.get(listener) : null;
         return originalRemoveEventListener.call(this, type, wrapped || listener, options);
     };
+    window.addEventListener("message", function(event) {
+        if (!trustedToyMessage(event)) return;
+        var message = parseMessage(event.data);
+        if (!message || message.ns !== "toy-sdk-rpc" || message.type !== "request" ||
+            !validRpcId(message.id) || !message.payload) return;
+        if (message.payload.kind === "authorRelation") {
+            rememberAuthorRequest(message.id, realSource(event.source));
+            return;
+        }
+        if (message.payload.kind !== "navigate") return;
+        var req = message.payload.req;
+        var bvid = req && req.type === "video" && typeof req.id === "string" ? req.id : "";
+        if (!/^BV1[0-9A-Za-z]{9}$/.test(bvid)) return;
+        event.stopImmediatePropagation();
+        event.stopPropagation();
+        try {
+            event.source.postMessage({
+                ns: "toy-sdk-rpc", type: "response", id: message.id, payload: {ok: true}
+            }, toyOrigin);
+            emitNativeAction("video", bvid);
+        } catch (e) {}
+    }, true);
     var originalPostMessage = bridge.postMessage;
     function reply(callbackId, value, method, result) {
         setTimeout(function() {
@@ -268,6 +370,23 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
     emit("global.getAllSupport", "bridge-hook-installed");
 })();
 """.trimIndent()
+
+private fun parseTrustedToyAction(raw: String, sourceId: String?, currentPageUrl: String?): ToyActionRequest? {
+    if (!isBiliToyWebUrl(currentPageUrl.orEmpty())) return null
+    val source = runCatching { Uri.parse(sourceId.orEmpty()) }.getOrNull() ?: return null
+    if (source.scheme != "https" || source.host != "www.bilibili.com" ||
+        (source.port != -1 && source.port != 443) ||
+        source.path?.startsWith("/toy/") != true) return null
+    val record = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return null
+    if (record.optString("event") != "native-action") return null
+    return when (record.optString("action")) {
+        "video" -> record.optString("bvid").takeIf { it.matches(Regex("^BV1[0-9A-Za-z]{9}$")) }
+            ?.let { ToyActionRequest.Video(it) }
+        "author" -> record.optString("mid").toLongOrNull()?.takeIf { it > 0 }
+            ?.let { ToyActionRequest.Author(it) }
+        else -> null
+    }
+}
 
 private fun safeToyDiagnosticHost(rawUrlOrOrigin: String?): String {
     val raw = rawUrlOrOrigin.orEmpty()
@@ -376,6 +495,10 @@ actual fun RichBiliWebView(
     val currentOnCustomScheme by rememberUpdatedState(onCustomScheme)
     val currentStartScript by rememberUpdatedState(documentStartScript)
     val domains = remember(cookieDomains) { cookieDomains.ifEmpty { DEFAULT_COOKIE_DOMAINS } }
+    var activeMainFrameUrl by remember(url, clearCookiesOnInit, userAgent) { mutableStateOf(url) }
+    var toyActionRequest by remember(url, clearCookiesOnInit, userAgent) {
+        mutableStateOf<ToyActionRequest?>(null)
+    }
 
     val webView = remember(url, clearCookiesOnInit, userAgent) {
         if (clearCookiesOnInit) {
@@ -419,7 +542,13 @@ actual fun RichBiliWebView(
                 override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                     val text = message.message()
                     if (text.startsWith(BILI_TOY_DIAGNOSTIC_PREFIX)) {
-                        normalizeToyDiagnosticMessage(text.removePrefix(BILI_TOY_DIAGNOSTIC_PREFIX))
+                        val payload = text.removePrefix(BILI_TOY_DIAGNOSTIC_PREFIX)
+                        parseTrustedToyAction(payload, message.sourceId(), activeMainFrameUrl)
+                            ?.let {
+                                toyActionRequest = it
+                                return true
+                            }
+                        normalizeToyDiagnosticMessage(payload)
                             ?.let { recordToyDiagnostic(controller, it) }
                         return true
                     }
@@ -518,6 +647,8 @@ actual fun RichBiliWebView(
                 }
 
                 override fun onPageStarted(view: WebView, pageUrl: String?, favicon: Bitmap?) {
+                    activeMainFrameUrl = pageUrl.orEmpty()
+                    toyActionRequest = null
                     view.settings.userAgentString = userAgentForPage(pageUrl, userAgent)
                     val toyPage = isBiliToyWebUrl(pageUrl.orEmpty())
                     controller.setToyDiagnosticsEnabled(toyPage)
@@ -536,6 +667,7 @@ actual fun RichBiliWebView(
                 }
 
                 override fun onPageCommitVisible(view: WebView, pageUrl: String?) {
+                    if (!pageUrl.isNullOrBlank()) activeMainFrameUrl = pageUrl
                     val script = bridgeScriptForPage(pageUrl, currentStartScript)
                     if (!script.isNullOrBlank()) {
                         view.evaluateJavascript(script, null)
@@ -552,6 +684,7 @@ actual fun RichBiliWebView(
                 }
 
                 override fun onPageFinished(view: WebView, pageUrl: String?) {
+                    if (!pageUrl.isNullOrBlank()) activeMainFrameUrl = pageUrl
                     controller.canGoBack = view.canGoBack()
                     if (!pageUrl.isNullOrBlank()) {
                         controller.currentUrl = pageUrl
@@ -569,6 +702,7 @@ actual fun RichBiliWebView(
                     pageUrl: String?,
                     isReload: Boolean,
                 ) {
+                    if (!pageUrl.isNullOrBlank()) activeMainFrameUrl = pageUrl
                     controller.canGoBack = view.canGoBack()
                     if (!pageUrl.isNullOrBlank()) {
                         controller.currentUrl = pageUrl
@@ -625,6 +759,7 @@ actual fun RichBiliWebView(
         }
         onDispose {
             controller.setToyDiagnosticsEnabled(false)
+            toyActionRequest = null
             controller.goBackAction = null
             controller.reloadAction = null
             controller.readCookiesAction = null
@@ -634,10 +769,29 @@ actual fun RichBiliWebView(
         }
     }
 
-    AndroidView(
-        factory = { webView },
-        modifier = modifier,
-    )
+    Box(modifier = modifier) {
+        AndroidView(
+            factory = { webView },
+            modifier = Modifier.matchParentSize(),
+        )
+        val visibleToyActionRequest = toyActionRequest.takeIf { isBiliToyWebUrl(activeMainFrameUrl) }
+        ToyActionSheet(
+            request = visibleToyActionRequest,
+            onDismiss = {
+                if (toyActionRequest == visibleToyActionRequest) {
+                    toyActionRequest = null
+                    if (visibleToyActionRequest is ToyActionRequest.Author &&
+                        isBiliToyWebUrl(activeMainFrameUrl)
+                    ) {
+                        webView.evaluateJavascript(
+                            "window.__biliToyAndroidResetAuthorPrompt && window.__biliToyAndroidResetAuthorPrompt()",
+                            null,
+                        )
+                    }
+                }
+            },
+        )
+    }
 }
 
 private const val BILI_APP_WEB_UA_SUFFIX = "BiliApp/8240010"
