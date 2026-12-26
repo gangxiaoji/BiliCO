@@ -331,7 +331,7 @@ fun ToyLibraryScreen(
                         loggedIn || tab == ToyTab.STORE && tab == ToyTab.entries[pagerState.currentPage.coerceIn(0, ToyTab.entries.lastIndex)]
                     ) {
                         val total = listState.layoutInfo.totalItemsCount
-                        if (lastVisible != null && current.hasMore && !current.isLoading && !current.isLoadingMore &&
+                        if (lastVisible != null && current.hasMore && !current.isLoading && !current.isLoadingMore && current.error == null &&
                             total > 0 && lastVisible >= total - 3
                         ) {
                             loadPage(tab, pageQuery, pageCategory, reset = false)
@@ -391,7 +391,7 @@ fun ToyLibraryScreen(
                 }
             }
 
-            items(items = feed.entries, key = { it.id }, contentType = { "toy-entry" }) { entry ->
+            items(items = if (loggedIn || tab == ToyTab.STORE) feed.entries else emptyList(), key = { it.id }, contentType = { "toy-entry" }) { entry ->
                 ToyEntryCard(
                     entry = entry,
                     loggedIn = loggedIn,
@@ -437,15 +437,15 @@ fun ToyLibraryScreen(
                 )
             }
 
-            if (feed.entries.isNotEmpty() && feed.error != null) {
+            if ((loggedIn || tab == ToyTab.STORE) && feed.entries.isNotEmpty() && feed.error != null) {
                 item(key = "toy-error-${tab.name}") {
                     ErrorState(feed.error, onRetry = {
                         scope.launch { loadPage(tab, query.trim(), category, reset = false) }
                     })
                 }
             }
-            if (feed.isLoadingMore) item(key = "toy-loading-more-${tab.name}") { LoadingState(compact = true) }
-            if (feed.entries.isNotEmpty() && feed.hasMore && !feed.isLoadingMore) {
+            if ((loggedIn || tab == ToyTab.STORE) && feed.isLoadingMore) item(key = "toy-loading-more-${tab.name}") { LoadingState(compact = true) }
+            if ((loggedIn || tab == ToyTab.STORE) && feed.entries.isNotEmpty() && feed.hasMore && !feed.isLoadingMore) {
                 item(key = "toy-load-more-${tab.name}") {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         TextButton(
