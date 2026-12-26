@@ -69,19 +69,29 @@ function testToySquareOpenShimRoutingAndAllowlist() {
         return { nativePopup: true };
       },
     };
-    vm.runInNewContext(squareShimScript, {
+    const environment = {
       window,
       location,
       document,
       URL,
       console: { log(line) { consoleLines.push(line); } },
-    }, { filename: 'BILI_TOY_SQUARE_LAUNCH_SHIM_JS' });
-    return { consoleLines, documentListeners, location, originalOpenCalls, window };
+    };
+    const inject = () => vm.runInNewContext(squareShimScript, environment,
+      { filename: 'BILI_TOY_SQUARE_LAUNCH_SHIM_JS' });
+    inject();
+    return { consoleLines, documentListeners, inject, location, originalOpenCalls, window };
   }
 
   const official = runSquareShim();
   assert.ok(official.window.__biliToySquareOpenShim, 'official square installs the guarded shim');
   assert.ok(official.consoleLines.includes('BILI_TOY_SQUARE_DIAG:shim-installed'));
+  assert.ok(official.consoleLines.includes('BILI_TOY_SQUARE_DIAG:listeners-installed'));
+  assert.equal(official.window.__biliToySquareSnapshot(), 'p=0 t=0 c=0');
+  official.inject();
+  assert.equal(official.documentListeners.get('pointerdown').length, 1,
+    'a second document injection does not duplicate pointer listeners');
+  assert.equal(official.documentListeners.get('touchstart').length, 1);
+  assert.equal(official.documentListeners.get('click').length, 1);
   const routedWindow = official.window.open(
     'https://www.bilibili.com/toy/hexroguelike/index.html?from=square',
     '_blank',
@@ -101,10 +111,16 @@ function testToySquareOpenShimRoutingAndAllowlist() {
     listener({ isTrusted: true, target });
     listener({ isTrusted: false, target });
   }
+  for (const listener of official.documentListeners.get('touchstart') || []) {
+    listener({ isTrusted: true, target });
+    listener({ isTrusted: false, target });
+  }
   for (const listener of official.documentListeners.get('click') || []) {
     listener({ isTrusted: true, target });
     listener({ isTrusted: false, target });
   }
+  assert.equal(official.window.__biliToySquareSnapshot(), 'p=1 t=1 c=1',
+    'the independent snapshot counts only trusted events and exposes no page content');
   assert.ok(official.consoleLines.includes(
     'BILI_TOY_SQUARE_DIAG:{"event":"ui-pointerdown","control":"button"}',
   ));
@@ -128,6 +144,9 @@ function testToySquareOpenShimRoutingAndAllowlist() {
   for (const pathname of ['/h5/btoy/square/', '/h5/btoy/square/recommend']) {
     const mobile = runSquareShim({ pathname });
     assert.ok(mobile.window.__biliToySquareOpenShim, `mobile square installs shim: ${pathname}`);
+    assert.equal(mobile.window.__biliToySquareSnapshot(), 'p=0 t=0 c=0');
+    mobile.documentListeners.get('click')[0]({ isTrusted: true, target: { closest: () => null } });
+    assert.equal(mobile.window.__biliToySquareSnapshot(), 'p=0 t=0 c=1');
     mobile.window.open('https://www.bilibili.com/toy/hexroguelike/index.html', '_blank');
     assert.equal(mobile.location.href, 'https://www.bilibili.com/toy/hexroguelike/index.html');
     mobile.location.pathname = '/video/other';

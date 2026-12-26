@@ -152,6 +152,8 @@ internal val BILI_TOY_SQUARE_LAUNCH_SHIM_JS = """
                 /^\/(?:h5\/)?btoy\/square(?:\/|$)/.test(location.pathname);
         }
         if (!isSquarePage()) return;
+        // Counts are telemetry only: they cannot authorize any navigation or native action.
+        // Keeping them in the main document also gives native diagnostics a console-independent probe.
         function logControlEvent(name, event) {
             if (!isSquarePage() || !event || event.isTrusted !== true) return;
             var target = event.target;
@@ -164,13 +166,30 @@ internal val BILI_TOY_SQUARE_LAUNCH_SHIM_JS = """
                 console.log('BILI_TOY_SQUARE_DIAG:' + JSON.stringify({event: name, control: kind}));
             } catch (e) {}
         }
-        if (document && typeof document.addEventListener === 'function') {
+        if (!window.__biliToySquareDiagnosticsInstalled && document &&
+            typeof document.addEventListener === 'function') {
+            var counts = {p: 0, t: 0, c: 0};
+            function increment(key, event) {
+                if (isSquarePage() && event && event.isTrusted === true) {
+                    counts[key] = Math.min(9999, counts[key] + 1);
+                }
+            }
             document.addEventListener('pointerdown', function(event) {
+                increment('p', event);
                 logControlEvent('ui-pointerdown', event);
             }, true);
+            document.addEventListener('touchstart', function(event) {
+                increment('t', event);
+            }, true);
             document.addEventListener('click', function(event) {
+                increment('c', event);
                 logControlEvent('ui-click', event);
             }, true);
+            window.__biliToySquareSnapshot = function() {
+                return 'p=' + counts.p + ' t=' + counts.t + ' c=' + counts.c;
+            };
+            window.__biliToySquareDiagnosticsInstalled = true;
+            try { console.log('BILI_TOY_SQUARE_DIAG:listeners-installed'); } catch (e) {}
         }
         var previousShim = window.__biliToySquareOpenShim;
         if (previousShim && window.open === previousShim) return;
