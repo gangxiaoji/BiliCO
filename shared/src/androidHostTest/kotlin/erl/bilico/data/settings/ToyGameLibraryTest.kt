@@ -42,4 +42,3 @@ class ToyGameLibraryTest {
         assertTrue(removed.isEmpty())
     }
 }
-***
