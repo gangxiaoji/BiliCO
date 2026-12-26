@@ -21,6 +21,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 import erl.bilico.di.AppContainer
 import erl.bilico.platform.LocalPlatformContext
@@ -140,6 +143,70 @@ internal val BILI_APP_BRIDGE_SHIM_JS = """
 })();
 """.trimIndent()
 
+internal val BILI_TOY_SQUARE_LAUNCH_SHIM_JS = """
+(function() {
+    try {
+        if (location.origin !== 'https://www.bilibili.com' ||
+            !/^\/btoy\/square(?:\/|$)/.test(location.pathname)) return;
+        var previousShim = window.__biliToySquareOpenShim;
+        if (previousShim && window.open === previousShim) return;
+        var originalOpen = window.open;
+        var shim = function(url, target) {
+            var rawUrl = String(url);
+            var authorityStart = rawUrl.indexOf('://');
+            var authority = authorityStart >= 0
+                ? rawUrl.slice(authorityStart + 3).split(/[/?#]/, 1)[0]
+                : rawUrl.slice(0, 2) === '//'
+                    ? rawUrl.slice(2).split(/[/?#]/, 1)[0] : '';
+            var authorityParts = authority.split('@');
+            var hostPart = authorityParts[authorityParts.length - 1];
+            var hasExplicitPort = hostPart.indexOf(':') !== -1;
+            var hasUserInfo = authorityParts.length > 1;
+            var rawPath = rawUrl.split(/[?#]/, 1)[0];
+            var hasAmbiguousPath = /%(?:2f|5c|2e|25)/i.test(rawPath) ||
+                rawPath.indexOf(String.fromCharCode(92)) !== -1;
+            if (hasExplicitPort || hasUserInfo || hasAmbiguousPath) {
+                return typeof originalOpen === 'function'
+                    ? originalOpen.apply(window, arguments) : null;
+            }
+            var destination = null;
+            try { destination = new URL(rawUrl, location.href); } catch (e) {}
+            if (String(target || '').toLowerCase() === '_blank' && destination &&
+                destination.origin === 'https://www.bilibili.com' &&
+                /^\/toy\/[^/]+(?:\/|$)/.test(destination.pathname)) {
+                try { console.log('BILI_TOY_SQUARE_DIAG:launch-routed'); } catch (e) {}
+                location.href = destination.href;
+                return window;
+            }
+            return typeof originalOpen === 'function'
+                ? originalOpen.apply(window, arguments) : null;
+        };
+        window.open = shim;
+        window.__biliToySquareOpenShim = shim;
+        try { console.log('BILI_TOY_SQUARE_DIAG:shim-installed'); } catch (e) {}
+    } catch (e) {}
+})();
+""".trimIndent()
+
+private val ToyDiagnosticsMoreIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "ToyDiagnosticsMore",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        addPath(
+            pathData = addPathNodes(
+                "M12,4.5A1.5,1.5 0 1,1 12,7.5A1.5,1.5 0 1,1 12,4.5Z " +
+                    "M12,10.5A1.5,1.5 0 1,1 12,13.5A1.5,1.5 0 1,1 12,10.5Z " +
+                    "M12,16.5A1.5,1.5 0 1,1 12,19.5A1.5,1.5 0 1,1 12,16.5Z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+    }.build()
+}
+
 /** 通用应用内 H5 WebView 页面：自动同步 B 站登录 Cookie，支持互动抽奖、活动网页链接等直接访问。 */
 @Composable
 fun InAppWebScreen(
@@ -166,8 +233,11 @@ fun InAppWebScreen(
             platformMobileWebUserAgent
         }
     }
-    val documentStartScript = remember(useBiliAppEnv) {
-        if (useBiliAppEnv) BILI_APP_BRIDGE_SHIM_JS else null
+    val documentStartScript = remember(useBiliAppEnv, url) {
+        listOfNotNull(
+            BILI_APP_BRIDGE_SHIM_JS.takeIf { useBiliAppEnv },
+            BILI_TOY_SQUARE_LAUNCH_SHIM_JS.takeIf { isBiliToySquareWebUrl(url) },
+        ).joinToString("\n").takeIf { it.isNotBlank() }
     }
 
     PlatformBackHandler {
@@ -302,12 +372,19 @@ fun InAppWebScreen(
                             modifier = Modifier.size(22.dp),
                         )
                     }
-                    if (controller.toyDiagnosticsEnabled && isBiliToyWebUrl(currentUrl)) {
-                        TopBarTextButton(
-                            text = "日志",
+                    if (controller.toyDiagnosticsEnabled &&
+                        (isBiliToyWebUrl(currentUrl) || isBiliToySquareWebUrl(currentUrl))
+                    ) {
+                        HighlightedIconButton(
                             onClick = { showToyDiagnostics = true },
                             modifier = Modifier.couiTopAppBarActionItem(),
-                        )
+                        ) {
+                            Icon(
+                                imageVector = ToyDiagnosticsMoreIcon,
+                                contentDescription = "Toy 诊断日志",
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                     HighlightedIconButton(
                         onClick = {

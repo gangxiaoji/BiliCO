@@ -23,4 +23,27 @@ class BiliToyWebUrlTest {
         assertFalse(isBiliToyWebUrl("https://www.bilibili.com/toyshop/example"))
         assertFalse(isBiliToyWebUrl("javascript:https://www.bilibili.com/toy/example"))
     }
+
+    @Test
+    fun acceptsOnlyTheOfficialToySquarePath() {
+        assertTrue(isBiliToySquareWebUrl("https://www.bilibili.com/btoy/square/"))
+        assertTrue(isBiliToySquareWebUrl("https://www.bilibili.com/btoy/square?tab=all"))
+        assertTrue(isBiliToySquareWebUrl("https://www.bilibili.com/btoy/square/plaza/"))
+    }
+
+    @Test
+    fun rejectsUntrustedToySquareUrlsAndPathConfusion() {
+        listOf(
+            "http://www.bilibili.com/btoy/square/",
+            "https://evil.example/btoy/square/",
+            "https://www.bilibili.com.evil.example/btoy/square/",
+            "https://www.bilibili.com@evil.example/btoy/square/",
+            "https://www.bilibili.com:443/btoy/square/",
+            "https://www.bilibili.com/btoy/square-other/",
+            "https://www.bilibili.com/btoy/square/../toy/game/",
+            "https://www.bilibili.com/btoy/square/%2e%2e/toy/game/",
+            "https://www.bilibili.com/btoy/square%2f..%2ftoy/game/",
+            "javascript:https://www.bilibili.com/btoy/square/",
+        ).forEach { assertFalse(isBiliToySquareWebUrl(it), "url=$it") }
+    }
 }
