@@ -155,6 +155,7 @@ fun InAppWebScreen(
     var progress by remember { mutableIntStateOf(0) }
     var pageTitle by remember(url, defaultTitle) { mutableStateOf(defaultTitle.ifBlank { "网页" }) }
     var currentUrl by remember(url) { mutableStateOf(url) }
+    var showToyDiagnostics by remember { mutableStateOf(false) }
     val useBiliAppEnv = remember(url, impersonateBiliApp) {
         impersonateBiliApp || isBiliActivityWebUrl(url)
     }
@@ -297,6 +298,13 @@ fun InAppWebScreen(
                             modifier = Modifier.size(22.dp),
                         )
                     }
+                    if (controller.toyDiagnosticsEnabled && isBiliToyWebUrl(currentUrl)) {
+                        TopBarTextButton(
+                            text = "日志",
+                            onClick = { showToyDiagnostics = true },
+                            modifier = Modifier.couiTopAppBarActionItem(),
+                        )
+                    }
                     HighlightedIconButton(
                         onClick = {
                             val target = controller.currentUrl?.takeIf { it.isNotBlank() } ?: currentUrl
@@ -311,6 +319,13 @@ fun InAppWebScreen(
                         )
                     }
                 },
+            )
+        }
+        if (showToyDiagnostics) {
+            ToyDiagnosticsDialog(
+                logs = controller.diagnosticLogs.toList(),
+                onDismiss = { showToyDiagnostics = false },
+                onClear = controller::clearDiagnosticLogs,
             )
         }
     }

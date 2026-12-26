@@ -3,6 +3,7 @@ package erl.bilico.platform
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -17,9 +18,30 @@ class BiliWebViewController {
     var currentUrl by mutableStateOf<String?>(null)
         internal set
 
+    var toyDiagnosticsEnabled by mutableStateOf(false)
+        private set
+
+    private val mutableDiagnosticLogs = mutableStateListOf<String>()
+    val diagnosticLogs: List<String> get() = mutableDiagnosticLogs
+
     internal var goBackAction: (() -> Boolean)? = null
     internal var reloadAction: (() -> Unit)? = null
     internal var readCookiesAction: (() -> Map<String, String>)? = null
+
+    internal fun setToyDiagnosticsEnabled(enabled: Boolean) {
+        if (!enabled || !toyDiagnosticsEnabled) mutableDiagnosticLogs.clear()
+        toyDiagnosticsEnabled = enabled
+    }
+
+    internal fun appendToyDiagnosticLog(line: String) {
+        if (!toyDiagnosticsEnabled) return
+        if (mutableDiagnosticLogs.size >= 500) mutableDiagnosticLogs.removeAt(0)
+        mutableDiagnosticLogs.add(line)
+    }
+
+    fun clearDiagnosticLogs() {
+        mutableDiagnosticLogs.clear()
+    }
 
     fun goBack(): Boolean = goBackAction?.invoke() == true
 
