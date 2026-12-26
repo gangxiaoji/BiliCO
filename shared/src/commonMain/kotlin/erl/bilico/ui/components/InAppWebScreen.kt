@@ -335,13 +335,11 @@ fun InAppWebScreen(
                 onTitleChanged = { title ->
                     if (title.isNotBlank() && !title.startsWith("http") && !title.contains("bilibili.com/")) {
                         pageTitle = title
-                        container.settings.recordToyVisit(currentUrl, title)
                     }
                 },
                 onUrlChanged = { nextUrl ->
                     if (nextUrl.isNotBlank()) {
                         currentUrl = nextUrl
-                        container.settings.recordToyVisit(nextUrl, pageTitle)
                     }
                 },
                 onCloseRequest = { nav.pop() },
