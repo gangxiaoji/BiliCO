@@ -47,6 +47,10 @@ function createHarness() {
     src: `${TOY_ORIGIN}/game/index.html`,
     contentWindow: frameWindow,
   };
+  const unrelatedFrame = {
+    src: `${PAGE_ORIGIN}/embed/other-content`,
+    contentWindow: otherWindow,
+  };
   const bridge = {
     biliCallbackReceived(callbackId, value) {
       callbacks.push({ callbackId, value, receiver: this });
@@ -69,9 +73,9 @@ function createHarness() {
     },
   };
   const document = {
-    querySelector(selector) {
+    querySelectorAll(selector) {
       assert.equal(selector, 'iframe');
-      return frame;
+      return [unrelatedFrame, frame];
     },
   };
   const location = {
