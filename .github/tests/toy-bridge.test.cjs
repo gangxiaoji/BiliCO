@@ -214,6 +214,68 @@ function testVideoNavigationAndTrustBoundaries() {
   );
 }
 
+function testJsbVideoNavigationAndTrustBoundaries() {
+  const h = createHarness();
+  const forwardedToApp = [];
+  h.window.addEventListener('message', (event) => {
+    forwardedToApp.push(event.data);
+  });
+
+  const navigate = rpcRequest('jsb-video-1', {
+    kind: 'jsb',
+    method: 'toy.navigate',
+    params: { type: 1, id: 'BV1abCDef123', extra: {} },
+  });
+  const trustedEvent = h.dispatchMessage({ data: navigate });
+  assert.equal(trustedEvent.immediateStopped, true, 'trusted JSB video navigation must be intercepted');
+  assert.equal(trustedEvent.stopped, true);
+  assert.deepEqual(toPlainJson(h.frameMessages), [{
+    message: {
+      ns: 'toy-sdk-rpc',
+      type: 'response',
+      id: 'jsb-video-1',
+      payload: { ok: true, data: { code: 0, data: {}, message: '' } },
+    },
+    targetOrigin: TOY_ORIGIN,
+  }], 'the Toy receives a successful JSB response envelope at its origin');
+  assert.deepEqual(
+    h.logs().filter((entry) => entry.event === 'native-action' && entry.action === 'video'),
+    [{ event: 'native-action', action: 'video', bvid: 'BV1abCDef123' }],
+  );
+  assert.deepEqual(forwardedToApp, [], 'intercepted JSB navigation does not reach later message listeners');
+
+  const nonVideo = h.dispatchMessage({
+    data: rpcRequest('jsb-not-video', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: 2, id: '12345' },
+    }),
+  });
+  assert.equal(nonVideo.stopped, false, 'non-video JSB navigation remains unhandled');
+  const badVideoId = h.dispatchMessage({
+    data: rpcRequest('jsb-bad-bvid', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: 1, id: 'BV1short' },
+    }),
+  });
+  assert.equal(badVideoId.stopped, false, 'invalid JSB video IDs remain unhandled');
+  const otherMethod = h.dispatchMessage({
+    data: rpcRequest('jsb-other-method', {
+      kind: 'jsb', method: 'toy.getContainerState', params: {},
+    }),
+  });
+  assert.equal(otherMethod.stopped, false, 'other JSB methods remain unhandled');
+
+  const badOrigin = h.dispatchMessage({ data: navigate, origin: 'https://untrusted.example' });
+  assert.equal(badOrigin.stopped, false, 'untrusted origins are not intercepted');
+  const badSource = h.dispatchMessage({ data: navigate, source: h.otherWindow });
+  assert.equal(badSource.stopped, false, 'untrusted frame sources are not intercepted');
+  assert.equal(forwardedToApp.length, 5, 'non-video and untrusted JSB traffic stays with the host');
+  assert.equal(h.frameMessages.length, 1, 'untrusted JSB navigation sends no RPC response');
+  assert.equal(
+    h.logs().filter((entry) => entry.event === 'native-action' && entry.action === 'video').length,
+    1,
+    'only valid trusted JSB video navigation emits a native video action',
+  );
+}
+
 function runAuthorRelationCase(name, {
   requestId = `author-${name}`,
   responseId = requestId,
@@ -379,6 +441,7 @@ function testCallbackIdCompatibility() {
 }
 
 testVideoNavigationAndTrustBoundaries();
+testJsbVideoNavigationAndTrustBoundaries();
 testAuthorRelationGatingAndForwarding();
 testAuthorPromptCanReopenAfterDismissal();
 testCallbackIdCompatibility();
