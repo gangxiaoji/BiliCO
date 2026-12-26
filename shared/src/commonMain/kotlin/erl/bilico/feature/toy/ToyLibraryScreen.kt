@@ -26,7 +26,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -51,12 +56,41 @@ import io.github.suqi8.coui.kmp.basic.TopAppBarDefaults
 import io.github.suqi8.coui.kmp.basic.TopAppBarSearchBar
 import io.github.suqi8.coui.kmp.basic.TwoRowTopAppBarDefaults
 import io.github.suqi8.coui.kmp.basic.couiTopAppBarActionItem
-import io.github.suqi8.coui.kmp.icon.COUIIcons
-import io.github.suqi8.coui.kmp.icon.basic.Search
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.launch
 
 private const val TOY_SQUARE_URL = "https://www.bilibili.com/btoy/square/"
+
+private val ToySquareStoreIcon: ImageVector = ImageVector.Builder(
+    name = "ToySquareStore",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+).apply {
+    path(
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.8f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round,
+    ) {
+        moveTo(5.5f, 4.5f)
+        lineTo(4f, 10f)
+        lineTo(4f, 20f)
+        lineTo(20f, 20f)
+        lineTo(20f, 10f)
+        lineTo(18.5f, 4.5f)
+        close()
+        moveTo(3.5f, 10f)
+        horizontalLineTo(20.5f)
+        moveTo(7f, 7.5f)
+        horizontalLineTo(17f)
+        moveTo(9f, 20f)
+        verticalLineTo(14f)
+        horizontalLineTo(15f)
+        verticalLineTo(20f)
+    }
+}.build()
 
 @Composable
 fun ToyLibraryScreen(
@@ -135,7 +169,7 @@ fun ToyLibraryScreen(
                             },
                             modifier = Modifier.couiTopAppBarActionItem(),
                         ) {
-                            Icon(COUIIcons.Basic.Search, "搜索公开 Toy", Modifier.size(24.dp))
+                            Icon(ToySquareStoreIcon, "Toy 广场", Modifier.size(24.dp))
                         }
                     },
                     trailingIcon = {

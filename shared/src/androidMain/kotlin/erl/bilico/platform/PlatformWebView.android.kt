@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.text.format.DateFormat
 import android.util.Log
 import android.view.View
@@ -570,6 +571,7 @@ actual fun RichBiliWebView(
     var toyActionRequest by remember(url, clearCookiesOnInit, userAgent) {
         mutableStateOf<ToyActionRequest?>(null)
     }
+    val pendingToySquarePopups = remember(url, clearCookiesOnInit, userAgent) { mutableSetOf<WebView>() }
 
     val webView = remember(url, clearCookiesOnInit, userAgent) {
         if (clearCookiesOnInit) {
@@ -597,6 +599,7 @@ actual fun RichBiliWebView(
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
             settings.mediaPlaybackRequiresUserGesture = false
+            settings.setSupportMultipleWindows(true)
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             settings.userAgentString = userAgentForPage(url, userAgent)
             CookieManager.getInstance().setAcceptCookie(true)
@@ -628,6 +631,59 @@ actual fun RichBiliWebView(
                 "BiliToyAndroidActionBridge",
             )
             webChromeClient = object : WebChromeClient() {
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: Message?,
+                ): Boolean {
+                    val parent = view ?: return false
+                    val sourceUrl = parent.url ?: return false
+                    if (!ToySquarePopupPolicy.canCreate(sourceUrl, isDialog, isUserGesture)) return false
+                    val message = resultMsg ?: return false
+                    val transport = message.obj as? WebView.WebViewTransport ?: return false
+                    val popup = WebView(parent.context)
+                    popup.settings.javaScriptEnabled = false
+                    val handler = Handler(Looper.getMainLooper())
+                    pendingToySquarePopups.add(popup)
+                    fun closePopup() {
+                        handler.post {
+                            if (pendingToySquarePopups.remove(popup)) {
+                                popup.stopLoading()
+                                popup.destroy()
+                            }
+                        }
+                    }
+                    // The temporary view has no JavaScript bridge and never displays content.
+                    // Only a canonical Toy URL may be loaded in the existing main view.
+                    popup.webViewClient = object : WebViewClient() {
+                        private var consumed = false
+
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView,
+                            request: WebResourceRequest,
+                        ): Boolean {
+                            if (!request.isForMainFrame || consumed) return true
+                            val target = request.url.toString()
+                            if (target == "about:blank") return false
+                            consumed = true
+                            if (ToySquarePopupPolicy.shouldForward(
+                                    sourceUrl, parent.url, activeMainFrameUrl, target,
+                                    request.method, request.isForMainFrame,
+                                )
+                            ) {
+                                parent.loadUrl(target)
+                            }
+                            closePopup()
+                            return true
+                        }
+                    }
+                    handler.postDelayed({ closePopup() }, 15_000L)
+                    transport.webView = popup
+                    message.sendToTarget()
+                    return true
+                }
+
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     currentOnProgress(newProgress)
                 }
@@ -865,6 +921,11 @@ actual fun RichBiliWebView(
             controller.reloadAction = null
             controller.readCookiesAction = null
             controller.canGoBack = false
+            pendingToySquarePopups.toList().forEach { popup ->
+                pendingToySquarePopups.remove(popup)
+                popup.stopLoading()
+                popup.destroy()
+            }
             webView.stopLoading()
             webView.destroy()
         }
