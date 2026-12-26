@@ -240,16 +240,25 @@ private fun ToyGamepadIcon() {
             cubicTo(x(3.3f), x(8.9f), x(4.9f), x(7.5f), x(7f), x(7.5f))
             close()
         }
-        drawPath(body, tint.copy(alpha = 0.12f))
         drawPath(
             path = body,
             color = tint,
-            style = Stroke(width = x(1.7f), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            style = Stroke(width = x(1.8f), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
-        drawLine(tint, androidx.compose.ui.geometry.Offset(x(4.5f), x(12.2f)), androidx.compose.ui.geometry.Offset(x(8.5f), x(12.2f)), x(1.6f), StrokeCap.Round)
-        drawLine(tint, androidx.compose.ui.geometry.Offset(x(6.5f), x(10.2f)), androidx.compose.ui.geometry.Offset(x(6.5f), x(14.2f)), x(1.6f), StrokeCap.Round)
-        drawCircle(tint, radius = x(1.05f), center = androidx.compose.ui.geometry.Offset(x(16.7f), x(11.2f)))
-        drawCircle(tint, radius = x(1.05f), center = androidx.compose.ui.geometry.Offset(x(18.8f), x(13.3f)))
+        drawLine(tint, androidx.compose.ui.geometry.Offset(x(4.5f), x(12.2f)), androidx.compose.ui.geometry.Offset(x(8.5f), x(12.2f)), x(1.8f), StrokeCap.Round)
+        drawLine(tint, androidx.compose.ui.geometry.Offset(x(6.5f), x(10.2f)), androidx.compose.ui.geometry.Offset(x(6.5f), x(14.2f)), x(1.8f), StrokeCap.Round)
+        drawCircle(
+            color = tint,
+            radius = x(1.05f),
+            center = androidx.compose.ui.geometry.Offset(x(16.7f), x(11.2f)),
+            style = Stroke(width = x(1.8f)),
+        )
+        drawCircle(
+            color = tint,
+            radius = x(1.05f),
+            center = androidx.compose.ui.geometry.Offset(x(18.8f), x(13.3f)),
+            style = Stroke(width = x(1.8f)),
+        )
     }
 }
 
