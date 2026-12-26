@@ -39,6 +39,11 @@
 -keep class com.google.protobuf.** { *; }
 -dontwarn com.google.protobuf.**
 
+# Android WebView JavaScript bridge
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
 # Media3
 -dontwarn androidx.media3.**
 -keep class androidx.media3.** { *; }
