@@ -37,19 +37,33 @@ class ToySquarePopupPolicyTest {
     fun mobileToySchemeResolvesOnlyFromOfficialSquareToCanonicalHttps() {
         assertEquals(
             "https://www.bilibili.com/toy/shencai-zhuxing/index.html?spm_id_from=333.40246",
-            ToySquarePopupPolicy.toyUrlForScheme(mobileSquare, "bilibili://toy/detail/shencai-zhuxing?from_spmid=333.40246"),
+            ToySquarePopupPolicy.toyUrlForScheme(
+                mobileSquare, mobileSquare, "bilibili://toy/detail/shencai-zhuxing?from_spmid=333.40246",
+                isMainFrame = true, hasUserGesture = true,
+            ),
         )
         assertEquals(
             "https://www.bilibili.com/toy/hexroguelike/index.html",
-            ToySquarePopupPolicy.toyUrlForScheme("${mobileSquare}recommend?tab=all", "bilibili://toy/detail/hexroguelike"),
+            ToySquarePopupPolicy.toyUrlForScheme(
+                "${mobileSquare}recommend?tab=all", "${mobileSquare}recommend?tab=all",
+                "bilibili://toy/detail/hexroguelike", isMainFrame = true, hasUserGesture = true,
+            ),
         )
         assertEquals(
             "https://www.bilibili.com/toy/game/index.html",
-            ToySquarePopupPolicy.toyUrlForScheme(mobileSquare, "bilibili://toy/detail/game?from_spmid=good%26evil&next=https://evil.example"),
+            ToySquarePopupPolicy.toyUrlForScheme(
+                mobileSquare, mobileSquare,
+                "bilibili://toy/detail/game?from_spmid=good%26evil&next=https://evil.example",
+                isMainFrame = true, hasUserGesture = true,
+            ),
         )
         assertEquals(
             "https://www.bilibili.com/toy/game/index.html",
-            ToySquarePopupPolicy.toyUrlForScheme(mobileSquare, "bilibili://toy/detail/game?from_spmid=first&from_spmid=second"),
+            ToySquarePopupPolicy.toyUrlForScheme(
+                mobileSquare, mobileSquare,
+                "bilibili://toy/detail/game?from_spmid=first&from_spmid=second",
+                isMainFrame = true, hasUserGesture = true,
+            ),
         )
         listOf(
             null,
@@ -57,7 +71,29 @@ class ToySquarePopupPolicyTest {
             "https://www.bilibili.com/h5/btoy/square-other/",
             "https://www.bilibili.com/toy/game/index.html",
             "https://www.bilibili.com/h5/btoy/square/../evil",
-        ).forEach { assertNull(ToySquarePopupPolicy.toyUrlForScheme(it, "bilibili://toy/detail/game")) }
+        ).forEach {
+            assertNull(
+                ToySquarePopupPolicy.toyUrlForScheme(
+                    it, it, "bilibili://toy/detail/game", isMainFrame = true, hasUserGesture = true,
+                ),
+            )
+        }
+        assertNull(
+            ToySquarePopupPolicy.toyUrlForScheme(
+                mobileSquare, mobileSquare, "bilibili://toy/detail/game", isMainFrame = false, hasUserGesture = true,
+            ),
+        )
+        assertNull(
+            ToySquarePopupPolicy.toyUrlForScheme(
+                mobileSquare, mobileSquare, "bilibili://toy/detail/game", isMainFrame = true, hasUserGesture = false,
+            ),
+        )
+        assertNull(
+            ToySquarePopupPolicy.toyUrlForScheme(
+                mobileSquare, "https://www.bilibili.com/toy/previous/index.html",
+                "bilibili://toy/detail/game", isMainFrame = true, hasUserGesture = true,
+            ),
+        )
         listOf(
             null,
             "bilibili://toy/detail/",
@@ -71,7 +107,14 @@ class ToySquarePopupPolicyTest {
             "bilibili://toy:123/detail/game",
             "https://toy/detail/game",
             "bilibili://toy/detail/game#fragment",
-        ).forEach { assertNull(ToySquarePopupPolicy.toyUrlForScheme(mobileSquare, it), "scheme=$it") }
+        ).forEach {
+            assertNull(
+                ToySquarePopupPolicy.toyUrlForScheme(
+                    mobileSquare, mobileSquare, it, isMainFrame = true, hasUserGesture = true,
+                ),
+                "scheme=$it",
+            )
+        }
     }
 
     @Test

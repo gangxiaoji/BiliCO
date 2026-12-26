@@ -152,6 +152,26 @@ internal val BILI_TOY_SQUARE_LAUNCH_SHIM_JS = """
                 /^\/(?:h5\/)?btoy\/square(?:\/|$)/.test(location.pathname);
         }
         if (!isSquarePage()) return;
+        function logControlEvent(name, event) {
+            if (!isSquarePage() || !event || event.isTrusted !== true) return;
+            var target = event.target;
+            var control = target && target.closest
+                ? target.closest('button, a, [role="button"]') : null;
+            var tag = String(control && control.tagName || '').toLowerCase();
+            var kind = !control ? 'other'
+                : tag === 'button' || tag === 'a' ? tag : 'role-button';
+            try {
+                console.log('BILI_TOY_SQUARE_DIAG:' + JSON.stringify({event: name, control: kind}));
+            } catch (e) {}
+        }
+        if (document && typeof document.addEventListener === 'function') {
+            document.addEventListener('pointerdown', function(event) {
+                logControlEvent('ui-pointerdown', event);
+            }, true);
+            document.addEventListener('click', function(event) {
+                logControlEvent('ui-click', event);
+            }, true);
+        }
         var previousShim = window.__biliToySquareOpenShim;
         if (previousShim && window.open === previousShim) return;
         var originalOpen = window.open;
