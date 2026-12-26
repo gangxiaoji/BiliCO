@@ -33,6 +33,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import erl.bilico.ui.components.BILI_APP_BRIDGE_SHIM_JS
 import erl.bilico.ui.components.isBiliToyWebUrl
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 
 private val DEFAULT_COOKIE_DOMAINS = listOf(
     "https://www.bilibili.com",
@@ -415,9 +420,8 @@ internal fun parseToyActionBridgeRequest(
 }
 
 internal fun toyActionConsoleLogName(raw: String): String? {
-    val record = runCatching { org.json.JSONObject(raw) }.getOrNull()
-        ?.takeIf { it.optString("event") == "native-action" } ?: return null
-    return record.optString("action").takeIf { it in setOf("video", "author") } ?: "other"
+    val record = parseToyJsonObject(raw)?.takeIf { it.stringValue("event") == "native-action" } ?: return null
+    return record.stringValue("action").takeIf { it in setOf("video", "author") } ?: "other"
 }
 
 private fun matchesToyActionToken(expectedToken: String, suppliedToken: String): Boolean {
@@ -430,16 +434,22 @@ private fun matchesToyActionToken(expectedToken: String, suppliedToken: String):
 
 private fun parseToyActionPayload(raw: String, currentPageUrl: String?): ToyActionRequest? {
     if (!isBiliToyWebUrl(currentPageUrl.orEmpty())) return null
-    val record = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return null
-    if (record.optString("event") != "native-action") return null
-    return when (record.optString("action")) {
-        "video" -> record.optString("bvid").takeIf { it.matches(Regex("^BV1[0-9A-Za-z]{9}$")) }
+    val record = parseToyJsonObject(raw) ?: return null
+    if (record.stringValue("event") != "native-action") return null
+    return when (record.stringValue("action")) {
+        "video" -> record.stringValue("bvid")?.takeIf { it.matches(Regex("^BV1[0-9A-Za-z]{9}$")) }
             ?.let { ToyActionRequest.Video(it) }
-        "author" -> record.optString("mid").toLongOrNull()?.takeIf { it > 0 }
+        "author" -> record.stringValue("mid")?.toLongOrNull()?.takeIf { it > 0 }
             ?.let { ToyActionRequest.Author(it) }
         else -> null
     }
 }
+
+private fun parseToyJsonObject(raw: String): JsonObject? =
+    runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+
+private fun JsonObject.stringValue(key: String): String? =
+    (this[key] as? JsonPrimitive)?.contentOrNull
 
 private fun safeToyDiagnosticHost(rawUrlOrOrigin: String?): String {
     val raw = rawUrlOrOrigin.orEmpty()
@@ -594,9 +604,7 @@ actual fun RichBiliWebView(
             addJavascriptInterface(
                 BiliToyNativeActionInterface { raw, suppliedToken ->
                     Handler(Looper.getMainLooper()).post {
-                        val actionName = runCatching { org.json.JSONObject(raw).optString("action") }
-                            .getOrNull()
-                            ?.takeIf { it in setOf("video", "author") } ?: "other"
+                        val actionName = toyActionConsoleLogName(raw) ?: "other"
                         val expectedToken = toyActionBridgeToken
                         val tokenMatches = matchesToyActionToken(expectedToken, suppliedToken)
                         val action = parseToyActionBridgeRequest(
