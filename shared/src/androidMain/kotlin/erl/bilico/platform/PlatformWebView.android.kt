@@ -22,6 +22,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import erl.bilico.ui.components.BILI_APP_BRIDGE_SHIM_JS
+import erl.bilico.ui.components.isBiliToyWebUrl
 
 private val DEFAULT_COOKIE_DOMAINS = listOf(
     "https://www.bilibili.com",
@@ -58,7 +60,7 @@ actual fun RichBiliWebView(
     val currentStartScript by rememberUpdatedState(documentStartScript)
     val domains = remember(cookieDomains) { cookieDomains.ifEmpty { DEFAULT_COOKIE_DOMAINS } }
 
-    val webView = remember(url, clearCookiesOnInit) {
+    val webView = remember(url, clearCookiesOnInit, userAgent) {
         if (clearCookiesOnInit) {
             runCatching {
                 val manager = CookieManager.getInstance()
@@ -85,7 +87,7 @@ actual fun RichBiliWebView(
             settings.displayZoomControls = false
             settings.mediaPlaybackRequiresUserGesture = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            settings.userAgentString = userAgent
+            settings.userAgentString = userAgentForPage(url, userAgent)
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webChromeClient = object : WebChromeClient() {
@@ -109,7 +111,10 @@ actual fun RichBiliWebView(
                 ): Boolean {
                     val uri = request.url ?: return false
                     val scheme = uri.scheme?.lowercase().orEmpty()
-                    if (scheme == "http" || scheme == "https") return false
+                    if (scheme == "http" || scheme == "https") {
+                        view.settings.userAgentString = userAgentForPage(uri.toString(), userAgent)
+                        return false
+                    }
                     if (scheme == "bilibili" && uri.host == "browser" && uri.path?.contains("close") == true) {
                         currentOnClose()
                     } else {
@@ -146,7 +151,8 @@ actual fun RichBiliWebView(
                 }
 
                 override fun onPageStarted(view: WebView, pageUrl: String?, favicon: Bitmap?) {
-                    val script = currentStartScript
+                    view.settings.userAgentString = userAgentForPage(pageUrl, userAgent)
+                    val script = bridgeScriptForPage(pageUrl, currentStartScript)
                     if (!script.isNullOrBlank()) {
                         view.evaluateJavascript(script, null)
                     }
@@ -154,7 +160,7 @@ actual fun RichBiliWebView(
                 }
 
                 override fun onPageCommitVisible(view: WebView, pageUrl: String?) {
-                    val script = currentStartScript
+                    val script = bridgeScriptForPage(pageUrl, currentStartScript)
                     if (!script.isNullOrBlank()) {
                         view.evaluateJavascript(script, null)
                     }
@@ -250,6 +256,19 @@ actual fun RichBiliWebView(
         modifier = modifier,
     )
 }
+
+private const val BILI_APP_WEB_UA_SUFFIX = "BiliApp/8240010"
+
+private fun userAgentForPage(pageUrl: String?, baseUserAgent: String): String {
+    if (!isBiliToyWebUrl(pageUrl.orEmpty()) || baseUserAgent.contains("BiliApp/", ignoreCase = true)) {
+        return baseUserAgent
+    }
+    return "$baseUserAgent $BILI_APP_WEB_UA_SUFFIX"
+}
+
+private fun bridgeScriptForPage(pageUrl: String?, requestedScript: String?): String? =
+    requestedScript?.takeIf { it.isNotBlank() }
+        ?: BILI_APP_BRIDGE_SHIM_JS.takeIf { isBiliToyWebUrl(pageUrl.orEmpty()) }
 
 private fun syncAndroidWebCookies(cookies: Map<String, String>, domains: List<String>) {
     if (cookies.isEmpty()) return

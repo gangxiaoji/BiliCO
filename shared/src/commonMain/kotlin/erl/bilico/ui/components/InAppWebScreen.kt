@@ -70,7 +70,7 @@ private fun isBiliActivityWebUrl(url: String): Boolean {
 
 // 伪装端内容器时仅补齐最基础的桥接应答：让 Bjax 快速回落到带 Cookie 的网页请求，
 // 避免端内脚本无限等待原生容器注入而卡在 99%，同时把关闭与 scheme 跳转交回应用内处理。
-private val BILI_APP_BRIDGE_SHIM_JS = """
+internal val BILI_APP_BRIDGE_SHIM_JS = """
 (function() {
     if (window.biliInject || window.biliInjectV2) return;
     function parsePayload(raw) {
