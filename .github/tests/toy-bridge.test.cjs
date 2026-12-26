@@ -15,6 +15,16 @@ const inAppScreenSource = fs.readFileSync(path.resolve(
   '../../shared/src/commonMain/kotlin/erl/bilico/ui/components/InAppWebScreen.kt',
 ), 'utf8');
 const ACTION_TOKEN = 'per-toy-page-random-token';
+function testWebViewTouchObserverUsesDispatchWithoutConsuming() {
+  assert.match(kotlinSource,
+    /override fun dispatchTouchEvent\(event: android\.view\.MotionEvent\): Boolean[\s\S]*?return super\.dispatchTouchEvent\(event\)/,
+    'the native observer must inspect events at WebView dispatch and preserve the framework result');
+  assert.doesNotMatch(kotlinSource, /setOnTouchListener\s*\{\s*touchView,\s*event\s*->/,
+    'the Toy observer must not depend on OnTouchListener dispatch eligibility');
+  assert.match(kotlinSource, /square touch-observer=dispatch-installed/);
+  assert.match(kotlinSource, /square dispatch-touch=\$actionName active-square=/);
+}
+
 const scriptMatch = kotlinSource.match(
   /private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """([\s\S]*?)"""\.trimIndent\(\)/,
 );
@@ -665,6 +675,7 @@ function testNativeBridgeUnavailableAndTokenMismatch() {
   assert.equal(stalePage.nativeRejections.length, 1, 'the mismatched token reaches only the gated interface');
 }
 
+testWebViewTouchObserverUsesDispatchWithoutConsuming();
 testVideoNavigationAndTrustBoundaries();
 testToySquareOpenShimRoutingAndAllowlist();
 testAppBridgeV2TopLevelCallbackAndToyScheme();
