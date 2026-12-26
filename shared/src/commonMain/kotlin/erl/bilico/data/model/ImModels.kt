@@ -172,7 +172,12 @@ data class ImSharedVideoCard(
     val title: String,
     val coverUrl: String,
     val bvid: String = "",
-)
+    val aid: Long = 0L,
+    val videoUrl: String = "",
+) {
+    val openTarget: String
+        get() = bvid.ifBlank { aid.takeIf { it > 0L }?.let { "av$it" } ?: videoUrl }
+}
 
 object ImContentParser {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -215,11 +220,13 @@ object ImContentParser {
                 val title = element.firstNonBlankText("title", "headline")
                 val rawCover = element.firstNonBlankText("cover", "thumb", "cover_url", "pic", "image", "thumbnail")
                 val rawBvid = element.firstNonBlankText("bvid")
+                val rawId = element.firstNonBlankText("id", "aid", "avid")
                 val videoUrl = element.firstNonBlankText("jump_url", "url", "link", "share_url")
                 val source = (element["source"] as? JsonPrimitive)?.intOrNull
                 val bvid = bvidPattern.find(rawBvid)?.value
                     ?: bvidPattern.find(videoUrl)?.value
                     ?: ""
+                val aid = rawId.toLongOrNull()?.takeIf { it > 0L } ?: 0L
                 val hasVideoMarker = "times" in element || source == 5 || bvid.isNotBlank()
                 if (title.isNotBlank() && rawCover.isNotBlank() && hasVideoMarker) {
                     val coverUrl = when {
@@ -228,7 +235,13 @@ object ImContentParser {
                         else -> rawCover
                     }
                     if (coverUrl.startsWith("https://") || coverUrl.startsWith("http://")) {
-                        ImSharedVideoCard(title = title, coverUrl = coverUrl, bvid = bvid)
+                        ImSharedVideoCard(
+                            title = title,
+                            coverUrl = coverUrl,
+                            bvid = bvid,
+                            aid = aid,
+                            videoUrl = videoUrl,
+                        )
                     } else {
                         null
                     }

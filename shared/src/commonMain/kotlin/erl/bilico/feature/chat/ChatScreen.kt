@@ -84,6 +84,7 @@ import erl.bilico.ui.components.EmojiIcon
 import erl.bilico.ui.components.EmptyState
 import erl.bilico.ui.components.ErrorState
 import erl.bilico.ui.components.LoadingState
+import erl.bilico.ui.components.LocalOpenBvid
 import erl.bilico.ui.components.RichCommentText
 import erl.bilico.ui.hyperlinkColor
 import erl.bilico.ui.components.SecondaryPage
@@ -115,6 +116,7 @@ fun ChatScreen(
     talkerName: String,
     talkerFace: String,
 ) {
+    val openVideoTarget = LocalOpenBvid.current
     val viewModel: ChatViewModel = viewModel(key = "chat-$talkerId") {
         ChatViewModel(container.im, container.comments, container.session, container.messages, talkerId)
     }
@@ -297,8 +299,12 @@ fun ChatScreen(
                             onAvatarClick = { nav.push(Route.Space(talkerId)) },
                             onSharedVideoClick = {
                                 val sharedVideo = msg.sharedVideo
-                                if (sharedVideo != null && sharedVideo.bvid.isNotBlank()) {
-                                    nav.push(Route.Video(bvid = sharedVideo.bvid, cover = sharedVideo.coverUrl))
+                                if (sharedVideo != null) {
+                                    if (sharedVideo.bvid.isNotBlank()) {
+                                        nav.push(Route.Video(bvid = sharedVideo.bvid, cover = sharedVideo.coverUrl))
+                                    } else if (sharedVideo.openTarget.isNotBlank()) {
+                                        openVideoTarget?.invoke(sharedVideo.openTarget)
+                                    }
                                 }
                             },
                             onImageClick = {
@@ -497,7 +503,7 @@ private fun SharedVideoBubble(
             .widthIn(max = 260.dp)
             .clip(bubbleShape)
             .background(scheme.surfaceContainer)
-            .clickable(enabled = card.bvid.isNotBlank(), onClick = onClick)
+            .clickable(enabled = card.openTarget.isNotBlank(), onClick = onClick)
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
