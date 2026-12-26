@@ -599,7 +599,7 @@ actual fun RichBiliWebView(
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
             settings.mediaPlaybackRequiresUserGesture = false
-            settings.setSupportMultipleWindows(true)
+            settings.setSupportMultipleWindows(ToySquarePopupPolicy.isSquarePage(url))
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             settings.userAgentString = userAgentForPage(url, userAgent)
             CookieManager.getInstance().setAcceptCookie(true)
@@ -805,6 +805,7 @@ actual fun RichBiliWebView(
                 override fun onPageStarted(view: WebView, pageUrl: String?, favicon: Bitmap?) {
                     activeMainFrameUrl = pageUrl.orEmpty()
                     toyActionRequest = null
+                    view.settings.setSupportMultipleWindows(ToySquarePopupPolicy.isSquarePage(pageUrl))
                     view.settings.userAgentString = userAgentForPage(pageUrl, userAgent)
                     val toyPage = isBiliToyWebUrl(pageUrl.orEmpty())
                     toyActionBridgeToken = if (toyPage) java.util.UUID.randomUUID().toString() else ""
@@ -860,6 +861,7 @@ actual fun RichBiliWebView(
                     isReload: Boolean,
                 ) {
                     if (!pageUrl.isNullOrBlank()) activeMainFrameUrl = pageUrl
+                    view.settings.setSupportMultipleWindows(ToySquarePopupPolicy.isSquarePage(pageUrl))
                     controller.canGoBack = view.canGoBack()
                     if (!pageUrl.isNullOrBlank()) {
                         controller.currentUrl = pageUrl

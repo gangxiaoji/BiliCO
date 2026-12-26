@@ -6,8 +6,8 @@ import java.net.URI
 internal object ToySquarePopupPolicy {
     private fun officialHttpsUri(raw: String?): URI? {
         val uri = runCatching { URI(raw ?: return null) }.getOrNull() ?: return null
-        if (!uri.scheme.equals("https", ignoreCase = true) ||
-            !uri.host.equals("www.bilibili.com", ignoreCase = true) ||
+        if (!"https".equals(uri.scheme, ignoreCase = true) ||
+            !"www.bilibili.com".equals(uri.host, ignoreCase = true) ||
             uri.userInfo != null || uri.port != -1 || uri.isOpaque
         ) return null
         val path = uri.path ?: return null
@@ -18,11 +18,13 @@ internal object ToySquarePopupPolicy {
         return uri
     }
 
-    fun canCreate(sourceUrl: String?, isDialog: Boolean, isUserGesture: Boolean): Boolean {
-        if (isDialog || !isUserGesture) return false
-        val path = officialHttpsUri(sourceUrl)?.path ?: return false
+    fun isSquarePage(pageUrl: String?): Boolean {
+        val path = officialHttpsUri(pageUrl)?.path ?: return false
         return path == "/btoy/square" || path.startsWith("/btoy/square/")
     }
+
+    fun canCreate(sourceUrl: String?, isDialog: Boolean, isUserGesture: Boolean): Boolean =
+        !isDialog && isUserGesture && isSquarePage(sourceUrl)
 
     fun canNavigate(sourceUrl: String?, targetUrl: String?): Boolean {
         if (!canCreate(sourceUrl, isDialog = false, isUserGesture = true)) return false
