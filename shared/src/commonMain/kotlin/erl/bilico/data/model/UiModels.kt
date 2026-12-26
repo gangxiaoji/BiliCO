@@ -39,6 +39,7 @@ data class FeedVideo(
     val dislikeReasons: List<FeedDislikeReason> = emptyList(),
     val dislikeFeedbacks: List<FeedDislikeReason> = emptyList(),
     val aspect: Float = 0f,
+    val pubdate: Long = 0L,
 )
 
 data class VideoPart(

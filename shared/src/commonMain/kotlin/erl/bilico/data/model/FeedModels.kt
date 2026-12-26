@@ -76,6 +76,7 @@ data class AppFeedItem(
     @SerialName("cover_left_text_1") val coverLeftText1: String = "",
     @SerialName("cover_left_text_2") val coverLeftText2: String = "",
     @SerialName("cover_right_text") val coverRightText: String = "",
+    @Serializable(with = FlexibleLongSerializer::class) val pubdate: Long = 0L,
     val args: AppFeedArgs? = null,
     @SerialName("player_args") val playerArgs: AppFeedPlayerArgs? = null,
     @SerialName("desc_button") val descButton: AppFeedDescButton? = null,
@@ -146,4 +147,3 @@ data class LiveMultipleUserInfo(
     val face: String = "",
     @SerialName("official_verify") val officialVerify: OfficialVerifyData? = null,
 )
-

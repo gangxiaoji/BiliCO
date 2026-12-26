@@ -190,6 +190,7 @@ internal fun FeedCard(
     val coverUrl = remember(video.cover, coverWidthPx, coverHeightPx) {
         Formatters.sizedImageUrl(video.cover, coverWidthPx, coverHeightPx)
     }
+    val publishTimeText = remember(video.pubdate) { Formatters.formatTimeAgo(video.pubdate) }
     val density = LocalDensity.current
     val avatarUrl = remember(video.upFace, density, metrics.avatarSize) {
         val pixels = with(density) { metrics.avatarSize.roundToPx() }.coerceAtLeast(1)
@@ -239,6 +240,22 @@ internal fun FeedCard(
                 iconSize = (metrics.chipIconSize + 3.dp).coerceAtLeast(11.dp),
                 cornerRadius = 4.dp,
             )
+            if (publishTimeText.isNotBlank()) {
+                Text(
+                    text = publishTimeText,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(metrics.edgeInset)
+                        .clip(CoverChipShape)
+                        .background(CoverChipBackground)
+                        .padding(horizontal = metrics.chipPaddingH, vertical = 1.dp),
+                    fontSize = metrics.chipFontSize * textScale,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             // 底部一行：整数化紧凑格式 + 仅在窄屏多列才默认隐藏弹幕；宽屏/平板每张卡片足够宽时展示弹幕，放不下再由 CoverBottomBadges 自动回退为「播放+时长」。
             val estimatedCardWidthDp = screenWidthDp / columns.coerceAtLeast(1)
             val showDanmakuOnCover = metrics.showDanmakuOnCover || estimatedCardWidthDp >= 170
