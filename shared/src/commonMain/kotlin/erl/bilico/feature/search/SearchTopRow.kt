@@ -1,6 +1,7 @@
 package erl.bilico.feature.search
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -31,6 +36,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import erl.bilico.data.settings.HomeTopBarShortcut
 import erl.bilico.data.settings.HomeTopBarShortcutsLayout
@@ -38,6 +45,7 @@ import erl.bilico.ui.HomeTopBarShortcutButton
 import erl.bilico.ui.LocalVerticalRailActive
 import erl.bilico.ui.LocalVerticalRailCameraCenterY
 import erl.bilico.ui.NavState
+import erl.bilico.ui.Route
 import erl.bilico.ui.TitleRowHeight
 import erl.bilico.ui.VerticalRailInlineSearchSlot
 import erl.bilico.ui.components.SearchClearButton
@@ -51,6 +59,7 @@ import io.github.suqi8.coui.kmp.basic.couiTopAppBarActionItem
 import io.github.suqi8.coui.kmp.blur.LocalBackdrop
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Sort
+import io.github.suqi8.coui.kmp.theme.COUITheme
 
 /**
  * 便签两行顶栏中搜索框行与胶囊行之间的间距：便签第一行 52dp 里 40dp 搜索框下方留 6dp，
@@ -180,27 +189,68 @@ internal fun FeedTitleRow(
                 }
             }
         },
-        extraActions = if (trailingRightShortcuts.isEmpty()) {
-            null
-        } else {
-            {
-                trailingRightShortcuts.forEach { shortcut ->
-                    HomeTopBarShortcutButton(
-                        shortcut = shortcut,
-                        nav = nav,
-                        avatarUrl = avatarUrl,
-                        accountMid = accountMid,
-                        onAvatarClick = onAvatarClick,
-                        onSearchOpen = onSearchOpen,
-                        onFeedRefresh = onFeedRefresh,
-                        enabled = !searchExpanded,
-                        wrapAvatarInActionSlot = true,
-                    )
-                }
+        extraActions = {
+            HighlightedIconButton(
+                onClick = { if (!searchExpanded) nav.push(Route.ToyLibrary) },
+                modifier = Modifier.width(40.dp),
+            ) {
+                ToyGamepadIcon()
+            }
+            trailingRightShortcuts.forEach { shortcut ->
+                HomeTopBarShortcutButton(
+                    shortcut = shortcut,
+                    nav = nav,
+                    avatarUrl = avatarUrl,
+                    accountMid = accountMid,
+                    onAvatarClick = onAvatarClick,
+                    onSearchOpen = onSearchOpen,
+                    onFeedRefresh = onFeedRefresh,
+                    enabled = !searchExpanded,
+                    wrapAvatarInActionSlot = true,
+                )
             }
         },
         modifier = modifier,
     )
+}
+
+@Composable
+private fun ToyGamepadIcon() {
+    val tint = COUITheme.colorScheme.primary
+    Canvas(
+        modifier = Modifier
+            .size(24.dp)
+            .semantics { contentDescription = "Toy 游戏管理" },
+    ) {
+        val scale = size.minDimension / 24f
+        fun x(value: Float) = value * scale
+        val body = Path().apply {
+            moveTo(x(7f), x(7.5f))
+            lineTo(x(17f), x(7.5f))
+            cubicTo(x(19.1f), x(7.5f), x(20.7f), x(8.9f), x(21.2f), x(11.2f))
+            lineTo(x(22.3f), x(16.7f))
+            cubicTo(x(22.6f), x(18.4f), x(21.4f), x(19.7f), x(20f), x(19.7f))
+            cubicTo(x(19.3f), x(19.7f), x(18.7f), x(19.4f), x(18.1f), x(18.9f))
+            lineTo(x(15.9f), x(17f))
+            lineTo(x(8.1f), x(17f))
+            lineTo(x(5.9f), x(18.9f))
+            cubicTo(x(5.3f), x(19.4f), x(4.7f), x(19.7f), x(4f), x(19.7f))
+            cubicTo(x(2.6f), x(19.7f), x(1.4f), x(18.4f), x(1.7f), x(16.7f))
+            lineTo(x(2.8f), x(11.2f))
+            cubicTo(x(3.3f), x(8.9f), x(4.9f), x(7.5f), x(7f), x(7.5f))
+            close()
+        }
+        drawPath(body, tint.copy(alpha = 0.12f))
+        drawPath(
+            path = body,
+            color = tint,
+            style = Stroke(width = x(1.7f), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawLine(tint, androidx.compose.ui.geometry.Offset(x(4.5f), x(12.2f)), androidx.compose.ui.geometry.Offset(x(8.5f), x(12.2f)), x(1.6f), StrokeCap.Round)
+        drawLine(tint, androidx.compose.ui.geometry.Offset(x(6.5f), x(10.2f)), androidx.compose.ui.geometry.Offset(x(6.5f), x(14.2f)), x(1.6f), StrokeCap.Round)
+        drawCircle(tint, radius = x(1.05f), center = androidx.compose.ui.geometry.Offset(x(16.7f), x(11.2f)))
+        drawCircle(tint, radius = x(1.05f), center = androidx.compose.ui.geometry.Offset(x(18.8f), x(13.3f)))
+    }
 }
 
 /** 通用搜索双行玻璃顶栏，供首页展开搜索与独立搜索页复用。 */

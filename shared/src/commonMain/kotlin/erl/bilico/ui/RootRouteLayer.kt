@@ -71,6 +71,7 @@ import erl.bilico.feature.message.MessageScreen
 import erl.bilico.feature.pgc.BangumiFollowScreen
 import erl.bilico.feature.pgc.PgcScreen
 import erl.bilico.feature.search.SearchScreen
+import erl.bilico.feature.toy.ToyLibraryScreen
 import erl.bilico.feature.settings.AboutScreen
 import erl.bilico.feature.settings.BlockManagerScreen
 import erl.bilico.feature.settings.LandscapeSplitLayoutSettingsScreen
@@ -456,6 +457,7 @@ private fun RouteContent(route: Route, nav: NavState, container: AppContainer) {
         Route.WatchLater -> WatchLaterScreen(container, nav)
         Route.Downloads -> DownloadsScreen(container, nav)
         Route.Following -> FollowingScreen(container, nav)
+        Route.ToyLibrary -> ToyLibraryScreen(container, nav)
         Route.Settings -> SettingsScreen(container, nav)
         is Route.SettingsCategory -> SettingsCategoryScreen(container, nav, route.categoryKey)
         Route.StatsOverlaySettings -> StatsOverlaySettingsScreen(container, nav)

@@ -25,6 +25,7 @@ sealed interface Route {
     data object WatchLater : Route
     data object Downloads : Route
     data object Following : Route
+    data object ToyLibrary : Route
     data object Settings : Route
     data class SettingsCategory(val categoryKey: String) : Route
     data object StatsOverlaySettings : Route
