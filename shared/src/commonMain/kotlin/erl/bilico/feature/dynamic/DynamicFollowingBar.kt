@@ -30,8 +30,14 @@ import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlin.math.roundToInt
+import kotlin.random.Random
 
 private val FollowingEntryWidth = 76.dp
+
+private const val MAX_ALL_DYNAMICS_AVATAR_PREVIEW = 5
+
+internal fun allDynamicsAvatarPreviewUsers(users: List<DynamicFollowUser>): List<DynamicFollowUser> =
+    users.take(MAX_ALL_DYNAMICS_AVATAR_PREVIEW)
 
 @Composable
 internal fun DynamicFollowingBar(
@@ -69,19 +75,7 @@ internal fun DynamicFollowingBar(
             modifier = Modifier.width(FollowingEntryWidth),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(scheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "全",
-                        color = scheme.primary,
-                        style = COUITheme.textStyles.title3,
-                    )
-                }
+                AllDynamicsAvatarStack(users = users)
                 if (isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.align(Alignment.TopEnd).size(16.dp),
@@ -132,6 +126,69 @@ internal fun DynamicFollowingBar(
                             lineHeight = 11.sp,
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+private data class AvatarPlacement(
+    val x: Int,
+    val y: Int,
+    val size: Int,
+)
+
+private fun avatarPlacement(follow: DynamicFollowUser, index: Int): AvatarPlacement {
+    val random = Random((follow.user.mid xor (index.toLong() * 31L)).toInt())
+    return AvatarPlacement(
+        x = random.nextInt(-9, 10),
+        y = random.nextInt(-9, 10),
+        size = random.nextInt(20, 33),
+    )
+}
+
+@Composable
+private fun AllDynamicsAvatarStack(users: List<DynamicFollowUser>) {
+    val scheme = COUITheme.colorScheme
+    val previewUsers = allDynamicsAvatarPreviewUsers(users)
+    Box(
+        modifier = Modifier.size(56.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (previewUsers.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                repeat(3) { index ->
+                    Box(
+                        modifier = Modifier
+                            .offset(x = ((index - 1) * 8).dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(scheme.primary),
+                    )
+                }
+            }
+        } else {
+            previewUsers.indices.reversed().forEach { index ->
+                val follow = previewUsers[index]
+                val placement = avatarPlacement(follow, index)
+                Box(
+                    modifier = Modifier
+                        .offset(x = placement.x.dp, y = placement.y.dp)
+                        .size(placement.size.dp)
+                        .border(1.5.dp, scheme.background, CircleShape)
+                        .padding(1.dp),
+                ) {
+                    Avatar(
+                        url = follow.user.face,
+                        size = (placement.size - 2).dp,
+                        officialType = follow.user.officialType,
+                    )
                 }
             }
         }
