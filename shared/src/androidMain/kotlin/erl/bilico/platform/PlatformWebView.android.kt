@@ -123,6 +123,63 @@ private val BILI_TOY_DIAGNOSTICS_JS = """
 })();
 """.trimIndent()
 
+private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
+(function() {
+    if (location.hostname !== "www.bilibili.com" || location.pathname.indexOf("/toy/") !== 0) return;
+    if (window.__biliToyAndroidBridgeCompatInstalled) return;
+    var bridge = window.biliInjectV2;
+    function emit(method, result) {
+        try {
+            console.log("BILI_TOY_DIAG:" + JSON.stringify({
+                event: "bridge-compat", method: method, result: result
+            }));
+        } catch (e) {}
+    }
+    if (!bridge || typeof bridge.postMessage !== "function") {
+        emit("global.getAllSupport", "bridge-unavailable");
+        return;
+    }
+    var originalPostMessage = bridge.postMessage;
+    function reply(callbackId, value, method, result) {
+        setTimeout(function() {
+            var callback = bridge.biliCallbackReceived;
+            if (typeof callback !== "function") {
+                emit(method, "callback-unavailable");
+                return;
+            }
+            try {
+                callback.call(bridge, callbackId, value);
+                emit(method, result);
+            } catch (e) {
+                emit(method, "callback-error");
+            }
+        }, 0);
+    }
+    bridge.postMessage = function(raw) {
+        var request = raw;
+        if (typeof raw === "string") {
+            try { request = JSON.parse(raw); } catch (e) { request = null; }
+        }
+        var data = request && request.data;
+        var callbackId = data && data.callbackId;
+        if (request && request.method === "global.getAllSupport" && callbackId != null) {
+            reply(callbackId, {code: 0, data: {methods: [
+                "global.closeBrowser", "ability.openScheme", "ui.setScrollBounces",
+                "ui.setNavigationHide", "system.observeScreenshot", "toy.getAbilities"
+            ]}, message: ""}, "global.getAllSupport", "toy.getAbilities-listed");
+            return;
+        }
+        if (request && request.method === "toy.getAbilities" && callbackId != null) {
+            reply(callbackId, {code: 0, data: {abilities: []}, message: ""},
+                "toy.getAbilities", "empty-native-abilities");
+            return;
+        }
+        return originalPostMessage.call(this, raw);
+    };
+    window.__biliToyAndroidBridgeCompatInstalled = true;
+})();
+""".trimIndent()
+
 private fun safeToyDiagnosticHost(rawUrlOrOrigin: String?): String {
     val raw = rawUrlOrOrigin.orEmpty()
     val host = runCatching {
@@ -157,6 +214,18 @@ private fun normalizeToyDiagnosticMessage(raw: String): String? {
                 op?.let { add("op=$it") }
             }.joinToString(" ")
             "toy-rpc rx type=$type origin=${safeToyDiagnosticHost(record.optString("origin"))} $details"
+        }
+        "bridge-compat" -> {
+            val method = record.optString("method").takeIf {
+                it in setOf("global.getAllSupport", "toy.getAbilities")
+            } ?: "other"
+            val result = record.optString("result").takeIf {
+                it in setOf(
+                    "toy.getAbilities-listed", "empty-native-abilities", "bridge-unavailable",
+                    "callback-unavailable", "callback-error",
+                )
+            } ?: "other"
+            "toy-bridge compat method=$method result=$result"
         }
         else -> null
     }
@@ -488,7 +557,11 @@ private fun bridgeScriptForPage(pageUrl: String?, requestedScript: String?): Str
     val bridgeScript = requestedScript?.takeIf { it.isNotBlank() }
         ?: BILI_APP_BRIDGE_SHIM_JS.takeIf { isToyPage }
     if (!isToyPage) return bridgeScript
-    return listOfNotNull(bridgeScript, BILI_TOY_DIAGNOSTICS_JS).joinToString("\n")
+    return listOfNotNull(
+        bridgeScript,
+        BILI_TOY_ANDROID_BRIDGE_COMPAT_JS,
+        BILI_TOY_DIAGNOSTICS_JS,
+    ).joinToString("\n")
 }
 
 private fun syncAndroidWebCookies(cookies: Map<String, String>, domains: List<String>) {
