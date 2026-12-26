@@ -192,6 +192,8 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
     var nativeActionToken = __BILI_TOY_ACTION_TOKEN__;
     var pendingAuthorRelations = Object.create(null);
     var pendingAuthorRelationOrder = [];
+    var pendingToyNavigations = Object.create(null);
+    var pendingToyNavigationOrder = [];
     var authorPromptShown = false;
     var authorPromptGeneration = 0;
     var sourceTargets = new WeakMap();
@@ -227,6 +229,73 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
     function validRpcId(id) {
         return (typeof id === "string" && id.length > 0 && id.length <= 128) ||
             (typeof id === "number" && isFinite(id));
+    }
+    function safeToyNavigateType(value) {
+        if (typeof value === "number" && isFinite(value) && Math.floor(value) === value &&
+            value >= 0 && value <= 255) return String(value);
+        if (typeof value === "string" && /^[0-9]{1,3}$/.test(value) && Number(value) <= 255) {
+            return String(Number(value));
+        }
+        if (typeof value === "string" &&
+            /^(video|toy|game|article|web|live|space)$/i.test(value)) return value.toLowerCase();
+        return "other";
+    }
+    function toyNavigateTargetCategory(value) {
+        if (typeof value === "string" && /^BV1[0-9A-Za-z]{9}$/.test(value)) return "bv";
+        if ((typeof value === "number" && isFinite(value) && Math.floor(value) === value) ||
+            (typeof value === "string" && /^[0-9]{1,20}$/.test(value))) return "numeric";
+        if (typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value)) return "slug";
+        return "other";
+    }
+    function emitToyNavigateRequest(params) {
+        try {
+            console.log(prefix + JSON.stringify({
+                event: "toy-navigate-request",
+                type: safeToyNavigateType(params && params.type),
+                target: toyNavigateTargetCategory(params && params.id)
+            }));
+        } catch (e) {}
+    }
+    function emitToyNavigateResponse(result) {
+        try {
+            console.log(prefix + JSON.stringify({event: "toy-navigate-response", result: result}));
+        } catch (e) {}
+    }
+    function rememberToyNavigation(id, source) {
+        var key = String(id), now = Date.now();
+        for (var i = pendingToyNavigationOrder.length - 1; i >= 0; i--) {
+            var old = pendingToyNavigationOrder[i];
+            if (!pendingToyNavigations[old] || now - pendingToyNavigations[old].time > 30000) {
+                delete pendingToyNavigations[old];
+                pendingToyNavigationOrder.splice(i, 1);
+            }
+        }
+        var existingIndex = pendingToyNavigationOrder.indexOf(key);
+        if (existingIndex >= 0) pendingToyNavigationOrder.splice(existingIndex, 1);
+        pendingToyNavigations[key] = {source: source, time: now};
+        pendingToyNavigationOrder.push(key);
+        while (pendingToyNavigationOrder.length > 64) {
+            delete pendingToyNavigations[pendingToyNavigationOrder.shift()];
+        }
+    }
+    function takePendingToyNavigation(id, target) {
+        if (!validRpcId(id)) return null;
+        var key = String(id), pending = pendingToyNavigations[key];
+        if (!pending || pending.source !== target) return null;
+        delete pendingToyNavigations[key];
+        var index = pendingToyNavigationOrder.indexOf(key);
+        if (index >= 0) pendingToyNavigationOrder.splice(index, 1);
+        return Date.now() - pending.time <= 30000 ? pending : null;
+    }
+    function toyNavigateResponseResult(payload) {
+        if (!payload || payload.ok === false) return "error";
+        if (payload.ok === true) {
+            var nestedCode = payload.data && payload.data.code;
+            return typeof nestedCode === "number" && nestedCode !== 0 ? "error" : "success";
+        }
+        var code = typeof payload.code === "number" ? payload.code
+            : payload.data && typeof payload.data.code === "number" ? payload.data.code : null;
+        return code === 0 ? "success" : "error";
     }
     function emitNativeAction(action, value) {
         try {
@@ -299,14 +368,20 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
                         var rpcType = outgoing && outgoing.ns === "toy-sdk-rpc" &&
                             (outgoing.type === "hello" || outgoing.type === "response")
                             ? outgoing.type : null;
+                        var pendingToyNavigation = outgoing && outgoing.type === "response"
+                            ? takePendingToyNavigation(outgoing.id, target) : null;
                         try {
                             inspectAuthorResponse(target, outgoing);
                             var sent = target.postMessage.apply(target, arguments);
+                            if (pendingToyNavigation) {
+                                emitToyNavigateResponse(toyNavigateResponseResult(outgoing.payload));
+                            }
                             if (rpcType !== null) {
                                 emitRpcOut(rpcType, rpcType === "response" ? "response-sent" : "hello-sent");
                             }
                             return sent;
                         } catch (e) {
+                            if (pendingToyNavigation) emitToyNavigateResponse("error");
                             if (rpcType !== null) emitRpcOut(rpcType, "dispatch-error");
                             throw e;
                         }
@@ -366,6 +441,8 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
         var payload = message.payload;
         if (payload.kind === "jsb" && payload.method === "toy.navigate") {
             var params = payload.params;
+            emitToyNavigateRequest(params);
+            rememberToyNavigation(message.id, realSource(event.source));
             var jsbBvid = params && params.type === 1 && typeof params.id === "string" ? params.id : "";
             if (!/^BV1[0-9A-Za-z]{9}$/.test(jsbBvid)) return;
             event.stopImmediatePropagation();
@@ -533,6 +610,32 @@ private fun normalizeToyDiagnosticMessage(raw: String): String? {
                 op?.let { add("op=$it") }
             }.joinToString(" ")
             "toy-rpc rx type=$type origin=${safeToyDiagnosticHost(record.optString("origin"))} $details"
+        }
+        "toy-navigate-request" -> {
+            val rawType = record.optString("type")
+            val type = rawType.toIntOrNull()?.takeIf { it in 0..255 }?.toString()
+                ?: rawType.takeIf { it in setOf("video", "toy", "game", "article", "web", "live", "space") }
+                ?: "other"
+            val target = record.optString("target").takeIf {
+                it in setOf("bv", "numeric", "slug", "other")
+            } ?: "other"
+            "toy.navigate request type=$type target=$target"
+        }
+        "toy-navigate-response" -> {
+            val result = record.optString("result").takeIf { it in setOf("success", "error") } ?: "other"
+            "toy.navigate response=$result"
+        }
+        "toy-popup" -> {
+            val decision = record.optString("decision").takeIf { it in setOf("allowed", "blocked") } ?: return null
+            val reason = record.optString("reason").takeIf {
+                it in setOf(
+                    "source-not-square", "dialog", "no-user-gesture", "missing-result-message",
+                    "missing-transport", "trusted-square-user-gesture", "not-main-frame",
+                    "already-consumed", "initial-about-blank", "canonical-toy-target",
+                    "policy-rejected-target",
+                )
+            } ?: "other"
+            "toy-popup decision=$decision reason=$reason"
         }
         "bridge-compat" -> {
             val method = record.optString("method").takeIf {
@@ -790,18 +893,40 @@ actual fun RichBiliWebView(
                     isUserGesture: Boolean,
                     resultMsg: Message?,
                 ): Boolean {
-                    val parent = view ?: return false
-                    val sourceUrl = parent.url ?: return false
-                    val officialSquare = ToySquarePopupPolicy.isSquarePage(sourceUrl)
-                    if (officialSquare) {
-                        recordToyDiagnostic(
-                            controller,
-                            "square popup-request gesture=$isUserGesture dialog=$isDialog",
-                        )
+                    val parent = view ?: run {
+                        if (controller.toyDiagnosticsEnabled) {
+                            recordToyDiagnostic(controller, "toy-popup decision=blocked reason=source-not-square")
+                        }
+                        return false
                     }
-                    if (!ToySquarePopupPolicy.canCreate(sourceUrl, isDialog, isUserGesture)) return false
-                    val message = resultMsg ?: return false
-                    val transport = message.obj as? WebView.WebViewTransport ?: return false
+                    val sourceUrl = parent.url
+                    val officialSquare = ToySquarePopupPolicy.isSquarePage(sourceUrl)
+                    val diagnosticContext = controller.toyDiagnosticsEnabled &&
+                        (officialSquare || isBiliToyWebUrl(sourceUrl.orEmpty()) ||
+                            isBiliToyWebUrl(activeMainFrameUrl))
+                    if (!ToySquarePopupPolicy.canCreate(sourceUrl, isDialog, isUserGesture)) {
+                        val reason = when {
+                            !officialSquare -> "source-not-square"
+                            isDialog -> "dialog"
+                            else -> "no-user-gesture"
+                        }
+                        if (diagnosticContext) {
+                            recordToyDiagnostic(controller, "toy-popup decision=blocked reason=$reason")
+                        }
+                        return false
+                    }
+                    val message = resultMsg ?: run {
+                        if (diagnosticContext) {
+                            recordToyDiagnostic(controller, "toy-popup decision=blocked reason=missing-result-message")
+                        }
+                        return false
+                    }
+                    val transport = message.obj as? WebView.WebViewTransport ?: run {
+                        if (diagnosticContext) {
+                            recordToyDiagnostic(controller, "toy-popup decision=blocked reason=missing-transport")
+                        }
+                        return false
+                    }
                     val popup = WebView(parent.context)
                     popup.settings.javaScriptEnabled = false
                     val handler = Handler(Looper.getMainLooper())
@@ -823,19 +948,29 @@ actual fun RichBiliWebView(
                             view: WebView,
                             request: WebResourceRequest,
                         ): Boolean {
-                            if (!request.isForMainFrame || consumed) return true
+                            if (!request.isForMainFrame) {
+                                recordToyDiagnostic(controller, "toy-popup decision=blocked reason=not-main-frame")
+                                return true
+                            }
+                            if (consumed) {
+                                recordToyDiagnostic(controller, "toy-popup decision=blocked reason=already-consumed")
+                                return true
+                            }
                             val target = request.url.toString()
-                            if (target == "about:blank") return false
+                            if (target == "about:blank") {
+                                recordToyDiagnostic(controller, "toy-popup decision=allowed reason=initial-about-blank")
+                                return false
+                            }
                             consumed = true
                             if (ToySquarePopupPolicy.shouldForward(
                                     sourceUrl, parent.url, activeMainFrameUrl, target,
                                     request.method, request.isForMainFrame,
                                 )
                             ) {
-                                recordToyDiagnostic(controller, "square popup-fallback=forwarded")
+                                recordToyDiagnostic(controller, "toy-popup decision=allowed reason=canonical-toy-target")
                                 parent.loadUrl(target)
                             } else {
-                                recordToyDiagnostic(controller, "square popup-fallback=rejected")
+                                recordToyDiagnostic(controller, "toy-popup decision=blocked reason=policy-rejected-target")
                             }
                             closePopup()
                             return true
@@ -844,7 +979,7 @@ actual fun RichBiliWebView(
                     handler.postDelayed({ closePopup() }, 15_000L)
                     transport.webView = popup
                     message.sendToTarget()
-                    if (officialSquare) recordToyDiagnostic(controller, "square popup-fallback=created")
+                    recordToyDiagnostic(controller, "toy-popup decision=allowed reason=trusted-square-user-gesture")
                     return true
                 }
 
