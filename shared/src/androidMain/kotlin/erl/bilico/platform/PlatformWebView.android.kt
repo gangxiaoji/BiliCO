@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.ConsoleMessage
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -32,6 +33,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import erl.bilico.ui.components.BILI_APP_BRIDGE_SHIM_JS
 import erl.bilico.ui.components.isBiliToyWebUrl
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 
 private val DEFAULT_COOKIE_DOMAINS = listOf(
     "https://www.bilibili.com",
@@ -42,6 +48,7 @@ private val DEFAULT_COOKIE_DOMAINS = listOf(
 
 private const val BILI_TOY_DIAGNOSTIC_PREFIX = "BILI_TOY_DIAG:"
 private const val BILI_TOY_RELATION_PATH = "/x/toy/sdk/author/relation"
+private const val BILI_TOY_ACTION_TOKEN_PLACEHOLDER = "__BILI_TOY_ACTION_TOKEN__"
 private val BILI_TOY_DIAGNOSTIC_HOSTS = setOf(
     "www.bilibili.com",
     "www.bilibilitoy.com",
@@ -149,6 +156,7 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
         return;
     }
     var toyOrigin = "https://www.bilibilitoy.com";
+    var nativeActionToken = __BILI_TOY_ACTION_TOKEN__;
     var pendingAuthorRelations = Object.create(null);
     var pendingAuthorRelationOrder = [];
     var authorPromptShown = false;
@@ -192,7 +200,19 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
             var record = {event: "native-action", action: action};
             if (action === "video") record.bvid = value;
             if (action === "author") record.mid = value;
-            console.log(prefix + JSON.stringify(record));
+            var nativeBridge = window.BiliToyAndroidActionBridge;
+            var result = "bridge-unavailable";
+            if (nativeBridge && typeof nativeBridge.dispatchAction === "function") {
+                try {
+                    nativeBridge.dispatchAction(JSON.stringify(record), nativeActionToken);
+                    result = "request-sent";
+                } catch (e) {
+                    result = "dispatch-error";
+                }
+            }
+            console.log(prefix + JSON.stringify({
+                event: "native-action-dispatch", action: action, result: result
+            }));
         } catch (e) {}
     }
     function rememberAuthorRequest(id, source) {
@@ -389,22 +409,47 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
 })();
 """.trimIndent()
 
-private fun parseTrustedToyAction(raw: String, sourceId: String?, currentPageUrl: String?): ToyActionRequest? {
+internal fun parseToyActionBridgeRequest(
+    raw: String,
+    expectedToken: String,
+    suppliedToken: String,
+    currentPageUrl: String?,
+): ToyActionRequest? {
+    if (!matchesToyActionToken(expectedToken, suppliedToken)) return null
+    return parseToyActionPayload(raw, currentPageUrl)
+}
+
+internal fun toyActionConsoleLogName(raw: String): String? {
+    val record = parseToyJsonObject(raw)?.takeIf { it.stringValue("event") == "native-action" } ?: return null
+    return record.stringValue("action").takeIf { it in setOf("video", "author") } ?: "other"
+}
+
+private fun matchesToyActionToken(expectedToken: String, suppliedToken: String): Boolean {
+    if (expectedToken.isEmpty() || suppliedToken.isEmpty()) return false
+    return java.security.MessageDigest.isEqual(
+        expectedToken.toByteArray(Charsets.UTF_8),
+        suppliedToken.toByteArray(Charsets.UTF_8),
+    )
+}
+
+private fun parseToyActionPayload(raw: String, currentPageUrl: String?): ToyActionRequest? {
     if (!isBiliToyWebUrl(currentPageUrl.orEmpty())) return null
-    val source = runCatching { Uri.parse(sourceId.orEmpty()) }.getOrNull() ?: return null
-    if (source.scheme != "https" || source.host != "www.bilibili.com" ||
-        (source.port != -1 && source.port != 443) ||
-        source.path?.startsWith("/toy/") != true) return null
-    val record = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return null
-    if (record.optString("event") != "native-action") return null
-    return when (record.optString("action")) {
-        "video" -> record.optString("bvid").takeIf { it.matches(Regex("^BV1[0-9A-Za-z]{9}$")) }
+    val record = parseToyJsonObject(raw) ?: return null
+    if (record.stringValue("event") != "native-action") return null
+    return when (record.stringValue("action")) {
+        "video" -> record.stringValue("bvid")?.takeIf { it.matches(Regex("^BV1[0-9A-Za-z]{9}$")) }
             ?.let { ToyActionRequest.Video(it) }
-        "author" -> record.optString("mid").toLongOrNull()?.takeIf { it > 0 }
+        "author" -> record.stringValue("mid")?.toLongOrNull()?.takeIf { it > 0 }
             ?.let { ToyActionRequest.Author(it) }
         else -> null
     }
 }
+
+private fun parseToyJsonObject(raw: String): JsonObject? =
+    runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+
+private fun JsonObject.stringValue(key: String): String? =
+    (this[key] as? JsonPrimitive)?.contentOrNull
 
 private fun safeToyDiagnosticHost(rawUrlOrOrigin: String?): String {
     val raw = rawUrlOrOrigin.orEmpty()
@@ -461,6 +506,13 @@ private fun normalizeToyDiagnosticMessage(raw: String): String? {
             } ?: "other"
             "toy-rpc tx type=$type result=$result"
         }
+        "native-action-dispatch" -> {
+            val action = record.optString("action").takeIf { it in setOf("video", "author") } ?: "other"
+            val result = record.optString("result").takeIf {
+                it in setOf("request-sent", "bridge-unavailable", "dispatch-error")
+            } ?: "other"
+            "toy-action bridge action=$action result=$result"
+        }
         else -> null
     }
 }
@@ -514,6 +566,7 @@ actual fun RichBiliWebView(
     val currentStartScript by rememberUpdatedState(documentStartScript)
     val domains = remember(cookieDomains) { cookieDomains.ifEmpty { DEFAULT_COOKIE_DOMAINS } }
     var activeMainFrameUrl by remember(url, clearCookiesOnInit, userAgent) { mutableStateOf(url) }
+    var toyActionBridgeToken by remember(url, clearCookiesOnInit, userAgent) { mutableStateOf("") }
     var toyActionRequest by remember(url, clearCookiesOnInit, userAgent) {
         mutableStateOf<ToyActionRequest?>(null)
     }
@@ -548,6 +601,32 @@ actual fun RichBiliWebView(
             settings.userAgentString = userAgentForPage(url, userAgent)
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            addJavascriptInterface(
+                BiliToyNativeActionInterface { raw, suppliedToken ->
+                    Handler(Looper.getMainLooper()).post {
+                        val actionName = toyActionConsoleLogName(raw) ?: "other"
+                        val expectedToken = toyActionBridgeToken
+                        val tokenMatches = matchesToyActionToken(expectedToken, suppliedToken)
+                        val action = parseToyActionBridgeRequest(
+                            raw = raw,
+                            expectedToken = expectedToken,
+                            suppliedToken = suppliedToken,
+                            currentPageUrl = activeMainFrameUrl,
+                        )
+                        if (action != null) {
+                            recordToyDiagnostic(controller, "toy-action accepted action=$actionName")
+                            toyActionRequest = action
+                        } else {
+                            val reason = if (tokenMatches) "payload" else "token"
+                            recordToyDiagnostic(
+                                controller,
+                                "toy-action rejected action=$actionName reason=$reason page=${safeToyDiagnosticHost(activeMainFrameUrl)}",
+                            )
+                        }
+                    }
+                },
+                "BiliToyAndroidActionBridge",
+            )
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     currentOnProgress(newProgress)
@@ -561,24 +640,12 @@ actual fun RichBiliWebView(
                     val text = message.message()
                     if (text.startsWith(BILI_TOY_DIAGNOSTIC_PREFIX)) {
                         val payload = text.removePrefix(BILI_TOY_DIAGNOSTIC_PREFIX)
-                        val nativeAction = runCatching { org.json.JSONObject(payload) }
-                            .getOrNull()
-                            ?.takeIf { it.optString("event") == "native-action" }
-                        if (nativeAction != null) {
-                            val actionName = nativeAction.optString("action")
-                                .takeIf { it in setOf("video", "author") } ?: "other"
-                            val action = parseTrustedToyAction(payload, message.sourceId(), activeMainFrameUrl)
-                            val sourceHost = safeToyDiagnosticHost(message.sourceId())
-                            val pageHost = safeToyDiagnosticHost(activeMainFrameUrl)
-                            if (action != null) {
-                                recordToyDiagnostic(controller, "toy-action accepted action=$actionName")
-                                toyActionRequest = action
-                            } else {
-                                recordToyDiagnostic(
-                                    controller,
-                                    "toy-action rejected action=$actionName source=$sourceHost page=$pageHost",
-                                )
-                            }
+                        val consoleActionName = toyActionConsoleLogName(payload)
+                        if (consoleActionName != null) {
+                            recordToyDiagnostic(
+                                controller,
+                                "toy-action rejected action=$consoleActionName source=console page=${safeToyDiagnosticHost(activeMainFrameUrl)}",
+                            )
                             return true
                         }
                         normalizeToyDiagnosticMessage(payload)
@@ -684,6 +751,7 @@ actual fun RichBiliWebView(
                     toyActionRequest = null
                     view.settings.userAgentString = userAgentForPage(pageUrl, userAgent)
                     val toyPage = isBiliToyWebUrl(pageUrl.orEmpty())
+                    toyActionBridgeToken = if (toyPage) java.util.UUID.randomUUID().toString() else ""
                     controller.setToyDiagnosticsEnabled(toyPage)
                     if (toyPage) {
                         controller.clearDiagnosticLogs()
@@ -692,7 +760,7 @@ actual fun RichBiliWebView(
                             "page-start host=${safeToyDiagnosticHost(pageUrl)} biliAppUA=${view.settings.userAgentString.contains("BiliApp/", ignoreCase = true)}",
                         )
                     }
-                    val script = bridgeScriptForPage(pageUrl, currentStartScript)
+                    val script = bridgeScriptForPage(pageUrl, currentStartScript, toyActionBridgeToken)
                     if (!script.isNullOrBlank()) {
                         view.evaluateJavascript(script, null)
                     }
@@ -701,7 +769,7 @@ actual fun RichBiliWebView(
 
                 override fun onPageCommitVisible(view: WebView, pageUrl: String?) {
                     if (!pageUrl.isNullOrBlank()) activeMainFrameUrl = pageUrl
-                    val script = bridgeScriptForPage(pageUrl, currentStartScript)
+                    val script = bridgeScriptForPage(pageUrl, currentStartScript, toyActionBridgeToken)
                     if (!script.isNullOrBlank()) {
                         view.evaluateJavascript(script, null)
                     }
@@ -836,14 +904,27 @@ private fun userAgentForPage(pageUrl: String?, baseUserAgent: String): String {
     return "$baseUserAgent $BILI_APP_WEB_UA_SUFFIX"
 }
 
-private fun bridgeScriptForPage(pageUrl: String?, requestedScript: String?): String? {
+private class BiliToyNativeActionInterface(
+    private val dispatch: (String, String) -> Unit,
+) {
+    @JavascriptInterface
+    fun dispatchAction(raw: String, token: String) {
+        dispatch(raw, token)
+    }
+}
+
+private fun bridgeScriptForPage(pageUrl: String?, requestedScript: String?, actionToken: String?): String? {
     val isToyPage = isBiliToyWebUrl(pageUrl.orEmpty())
     val bridgeScript = requestedScript?.takeIf { it.isNotBlank() }
         ?: BILI_APP_BRIDGE_SHIM_JS.takeIf { isToyPage }
     if (!isToyPage) return bridgeScript
+    val compatScript = BILI_TOY_ANDROID_BRIDGE_COMPAT_JS.replace(
+        BILI_TOY_ACTION_TOKEN_PLACEHOLDER,
+        org.json.JSONObject.quote(actionToken.orEmpty()),
+    )
     return listOfNotNull(
         bridgeScript,
-        BILI_TOY_ANDROID_BRIDGE_COMPAT_JS,
+        compatScript,
         BILI_TOY_DIAGNOSTICS_JS,
     ).joinToString("\n")
 }

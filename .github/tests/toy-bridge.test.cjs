@@ -10,13 +10,18 @@ const sourcePath = path.resolve(
   '../../shared/src/androidMain/kotlin/erl/bilico/platform/PlatformWebView.android.kt',
 );
 const kotlinSource = fs.readFileSync(sourcePath, 'utf8');
+const ACTION_TOKEN = 'per-toy-page-random-token';
 const scriptMatch = kotlinSource.match(
   /private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """([\s\S]*?)"""\.trimIndent\(\)/,
 );
 assert.ok(scriptMatch, 'Android Toy bridge compatibility script was not found');
 const bridgeScript = scriptMatch[1]
   .replace(/^\r?\n/, '')
-  .replace(/\r?\n\s*$/, '');
+  .replace(/\r?\n\s*$/, '')
+  .replace('__BILI_TOY_ACTION_TOKEN__', JSON.stringify(ACTION_TOKEN));
+assert.match(bridgeScript, /nativeBridge\.dispatchAction\(JSON\.stringify\(record\), nativeActionToken\)/);
+assert.doesNotMatch(bridgeScript, /console\.log\(prefix \+ JSON\.stringify\(record\)\)/,
+  'native action payloads must not be forwarded through console.log');
 
 const TOY_ORIGIN = 'https://www.bilibilitoy.com';
 const PAGE_ORIGIN = 'https://www.bilibili.com';
@@ -25,12 +30,14 @@ function toPlainJson(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function createHarness() {
+function createHarness({ nativeBridgeAvailable = true, nativeExpectedToken = ACTION_TOKEN } = {}) {
   const logs = [];
   const timers = [];
   const callbacks = [];
   const listeners = new Map();
   const bridgeForwarded = [];
+  const nativeActions = [];
+  const nativeRejections = [];
   const frameMessages = [];
   const otherMessages = [];
   const otherWindow = {
@@ -72,6 +79,18 @@ function createHarness() {
       listeners.set(type, registrations.filter((entry) => entry.listener !== listener));
     },
   };
+  if (nativeBridgeAvailable) {
+    window.BiliToyAndroidActionBridge = {
+      dispatchAction(raw, token) {
+        const payload = JSON.parse(raw);
+        if (token !== nativeExpectedToken) {
+          nativeRejections.push({ payload, token });
+          return;
+        }
+        nativeActions.push({ payload, token });
+      },
+    };
+  }
   const document = {
     querySelectorAll(selector) {
       assert.equal(selector, 'iframe');
@@ -142,6 +161,8 @@ function createHarness() {
     dispatchMessage,
     frameMessages,
     frameWindow,
+    nativeActions,
+    nativeRejections,
     logs: parsedLogs,
     otherMessages,
     otherWindow,
@@ -177,10 +198,10 @@ function testVideoNavigationAndTrustBoundaries() {
     },
     targetOrigin: TOY_ORIGIN,
   }], 'the Toy receives the object-shaped RPC response at its origin');
-  assert.deepEqual(
-    h.logs().filter((entry) => entry.event === 'native-action' && entry.action === 'video'),
-    [{ event: 'native-action', action: 'video', bvid: 'BV1abCDef123' }],
-  );
+  assert.deepEqual(h.nativeActions, [{
+    payload: { event: 'native-action', action: 'video', bvid: 'BV1abCDef123' },
+    token: ACTION_TOKEN,
+  }], 'trusted video navigation is sent through the native interface with the page token');
   assert.deepEqual(forwardedToToy, [], 'intercepted navigation does not reach later message listeners');
 
   const nonVideo = h.dispatchMessage({
@@ -208,7 +229,7 @@ function testVideoNavigationAndTrustBoundaries() {
   assert.equal(forwardedToToy.length, 4);
   assert.equal(h.frameMessages.length, 1, 'untrusted navigation sends no RPC response');
   assert.equal(
-    h.logs().filter((entry) => entry.event === 'native-action' && entry.action === 'video').length,
+    h.nativeActions.filter(({ payload }) => payload.event === 'native-action' && payload.action === 'video').length,
     1,
     'non-video and untrusted navigation send no native video action',
   );
@@ -238,10 +259,10 @@ function testJsbVideoNavigationAndTrustBoundaries() {
     },
     targetOrigin: TOY_ORIGIN,
   }], 'the Toy receives a successful JSB response envelope at its origin');
-  assert.deepEqual(
-    h.logs().filter((entry) => entry.event === 'native-action' && entry.action === 'video'),
-    [{ event: 'native-action', action: 'video', bvid: 'BV1abCDef123' }],
-  );
+  assert.deepEqual(h.nativeActions, [{
+    payload: { event: 'native-action', action: 'video', bvid: 'BV1abCDef123' },
+    token: ACTION_TOKEN,
+  }], 'trusted JSB navigation is sent through the native interface with the page token');
   assert.deepEqual(forwardedToApp, [], 'intercepted JSB navigation does not reach later message listeners');
 
   const nonVideo = h.dispatchMessage({
@@ -270,7 +291,7 @@ function testJsbVideoNavigationAndTrustBoundaries() {
   assert.equal(forwardedToApp.length, 5, 'non-video and untrusted JSB traffic stays with the host');
   assert.equal(h.frameMessages.length, 1, 'untrusted JSB navigation sends no RPC response');
   assert.equal(
-    h.logs().filter((entry) => entry.event === 'native-action' && entry.action === 'video').length,
+    h.nativeActions.filter(({ payload }) => payload.event === 'native-action' && payload.action === 'video').length,
     1,
     'only valid trusted JSB video navigation emits a native video action',
   );
@@ -322,14 +343,14 @@ function runAuthorRelationCase(name, {
     `${name}: response forwarding is observable`,
   );
   assert.equal(
-    h.logs().filter((entry) => entry.event === 'native-action' && entry.action === 'author').length,
+    h.nativeActions.filter(({ payload }) => payload.event === 'native-action' && payload.action === 'author').length,
     name === 'eligible' ? 1 : 0,
     `${name}: only the matching successful relation response may request the native author action`,
   );
   if (name === 'eligible') {
     assert.deepEqual(
-      h.logs().filter((entry) => entry.event === 'native-action' && entry.action === 'author'),
-      [{ event: 'native-action', action: 'author', mid: 123456 }],
+      h.nativeActions.filter(({ payload }) => payload.event === 'native-action' && payload.action === 'author'),
+      [{ payload: { event: 'native-action', action: 'author', mid: 123456 }, token: ACTION_TOKEN }],
     );
   }
   assert.ok(forwardedAtApp.length >= 1, `${name}: app message listener still receives the message`);
@@ -377,7 +398,7 @@ function testAuthorPromptCanReopenAfterDismissal() {
   h.dispatchMessage({ data: rpcRequest('pending-before-dismiss', { kind: 'authorRelation' }) });
   respond(0, 'first');
   assert.equal(
-    h.logs().filter((entry) => entry.event === 'native-action' && entry.action === 'author').length,
+    h.nativeActions.filter(({ payload }) => payload.event === 'native-action' && payload.action === 'author').length,
     1,
     'the first explicit not-following relation opens the author prompt',
   );
@@ -385,7 +406,7 @@ function testAuthorPromptCanReopenAfterDismissal() {
   h.window.__biliToyAndroidResetAuthorPrompt();
   respond(1, 'pending-before-dismiss');
   assert.equal(
-    h.logs().filter((entry) => entry.event === 'native-action' && entry.action === 'author').length,
+    h.nativeActions.filter(({ payload }) => payload.event === 'native-action' && payload.action === 'author').length,
     1,
     'responses to requests started before dismissal do not reopen the prompt',
   );
@@ -393,7 +414,7 @@ function testAuthorPromptCanReopenAfterDismissal() {
   h.dispatchMessage({ data: rpcRequest('after-dismiss', { kind: 'authorRelation' }) });
   respond(2, 'after-dismiss');
   assert.equal(
-    h.logs().filter((entry) => entry.event === 'native-action' && entry.action === 'author').length,
+    h.nativeActions.filter(({ payload }) => payload.event === 'native-action' && payload.action === 'author').length,
     2,
     'a fresh not-following relation after dismissal can reopen the prompt',
   );
@@ -440,9 +461,28 @@ function testCallbackIdCompatibility() {
   assert.ok(h.callbacks.every((entry) => entry.receiver === h.bridge), 'callbacks retain the bridge receiver');
 }
 
+function testNativeBridgeUnavailableAndTokenMismatch() {
+  const request = rpcRequest('native-bridge-check', {
+    kind: 'navigate',
+    req: { type: 'video', id: 'BV1abCDef123' },
+  });
+  const unavailable = createHarness({ nativeBridgeAvailable: false });
+  unavailable.dispatchMessage({ data: request });
+  assert.equal(unavailable.nativeActions.length, 0, 'missing Android bridge never falls back to console dispatch');
+  assert.ok(unavailable.logs().some((entry) =>
+    entry.event === 'native-action-dispatch' && entry.result === 'bridge-unavailable'),
+  'missing Android bridge remains diagnosable');
+
+  const stalePage = createHarness({ nativeExpectedToken: 'token-from-a-different-page' });
+  stalePage.dispatchMessage({ data: request });
+  assert.equal(stalePage.nativeActions.length, 0, 'a page token mismatch cannot dispatch a native action');
+  assert.equal(stalePage.nativeRejections.length, 1, 'the mismatched token reaches only the gated interface');
+}
+
 testVideoNavigationAndTrustBoundaries();
 testJsbVideoNavigationAndTrustBoundaries();
 testAuthorRelationGatingAndForwarding();
 testAuthorPromptCanReopenAfterDismissal();
 testCallbackIdCompatibility();
+testNativeBridgeUnavailableAndTokenMismatch();
 console.log('Android Toy bridge regression tests passed.');
