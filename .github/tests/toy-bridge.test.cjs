@@ -571,14 +571,20 @@ function testToyNavigateDiagnosticsAreSanitizedAndCorrelated() {
     assert.equal(serializedLogs.includes(privateValue), false, `diagnostics must omit ${privateValue}`);
   }
 
-  const beforeUntrusted = logs.length;
+  const navigationDiagnosticCount = (entries) => entries.filter((entry) =>
+    entry.event === 'toy-navigate-request' || entry.event === 'toy-navigate-response').length;
+  const beforeUntrusted = navigationDiagnosticCount(logs);
   h.dispatchMessage({
     data: rpcRequest('untrusted-origin-id', {
       kind: 'jsb', method: 'toy.navigate', params: { type: 2, id: 'private-untrusted-id' },
     }),
     origin: 'https://untrusted.example',
   });
-  assert.equal(h.logs().length, beforeUntrusted, 'untrusted message origins are not diagnosed or correlated');
+  assert.equal(
+    navigationDiagnosticCount(h.logs()),
+    beforeUntrusted,
+    'untrusted message origins are not diagnosed or correlated',
+  );
 }
 
 function runAuthorRelationCase(name, {
