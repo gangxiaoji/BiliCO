@@ -540,6 +540,7 @@ private fun normalizeToySquareDiagnosticMessage(raw: String): String? {
     when (raw) {
         "shim-installed" -> return "toy-square launch-shim=installed"
         "launch-routed" -> return "toy-square launch=forwarded-to-current-webview"
+        "listeners-installed" -> return "toy-square ui-listeners=installed"
     }
     val record = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return null
     val event = record.optString("event").takeIf { it in setOf("ui-pointerdown", "ui-click") } ?: return null
@@ -554,6 +555,22 @@ private fun recordToyDiagnostic(controller: BiliWebViewController, message: Stri
         controller.appendToyDiagnosticLog(line)
     } else {
         Handler(Looper.getMainLooper()).post { controller.appendToyDiagnosticLog(line) }
+    }
+}
+
+private class ToySquareSnapshotTracker {
+    val handler = Handler(Looper.getMainLooper())
+    var generation = 0L
+    var pendingSnapshot: Runnable? = null
+
+    fun cancelPendingSnapshot() {
+        pendingSnapshot?.let(handler::removeCallbacks)
+        pendingSnapshot = null
+    }
+
+    fun invalidate() {
+        generation += 1
+        cancelPendingSnapshot()
     }
 }
 
@@ -595,6 +612,7 @@ actual fun RichBiliWebView(
     val currentOnCustomScheme by rememberUpdatedState(onCustomScheme)
     val currentStartScript by rememberUpdatedState(documentStartScript)
     val domains = remember(cookieDomains) { cookieDomains.ifEmpty { DEFAULT_COOKIE_DOMAINS } }
+    val toySquareSnapshotTracker = remember(url, clearCookiesOnInit, userAgent) { ToySquareSnapshotTracker() }
     var activeMainFrameUrl by remember(url, clearCookiesOnInit, userAgent) { mutableStateOf(url) }
     var pendingToySquareLaunchLog by remember(url, clearCookiesOnInit, userAgent) { mutableStateOf(false) }
     var toyActionBridgeToken by remember(url, clearCookiesOnInit, userAgent) { mutableStateOf("") }
@@ -634,6 +652,12 @@ actual fun RichBiliWebView(
             settings.userAgentString = userAgentForPage(url, userAgent)
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            fun updateActiveMainFrameUrl(pageUrl: String?) {
+                if (!pageUrl.isNullOrBlank() && pageUrl != activeMainFrameUrl) {
+                    toySquareSnapshotTracker.invalidate()
+                    activeMainFrameUrl = pageUrl
+                }
+            }
             addJavascriptInterface(
                 BiliToyNativeActionInterface { raw, suppliedToken ->
                     Handler(Looper.getMainLooper()).post {
@@ -808,6 +832,16 @@ actual fun RichBiliWebView(
                         }
                         return false
                     }
+                    if (ToySquarePopupPolicy.isSquarePage(activeMainFrameUrl) &&
+                        view.url == activeMainFrameUrl
+                    ) {
+                        val hasGesture = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && request.hasGesture()
+                        val category = toySquareNonHttpSchemeCategory(scheme, uri.host, uri.path)
+                        recordToyDiagnostic(
+                            controller,
+                            "square scheme-request category=$category isForMainFrame=${request.isForMainFrame} hasGesture=$hasGesture",
+                        )
+                    }
                     val sourceUrl = view.url
                     val isToySquareScheme = scheme == "bilibili" && uri.host == "toy" &&
                         uri.path.orEmpty().startsWith("/detail/")
@@ -892,6 +926,7 @@ actual fun RichBiliWebView(
 
                 override fun onPageStarted(view: WebView, pageUrl: String?, favicon: Bitmap?) {
                     val preserveSquareLaunchLog = pendingToySquareLaunchLog && isBiliToyWebUrl(pageUrl.orEmpty())
+                    toySquareSnapshotTracker.invalidate()
                     activeMainFrameUrl = pageUrl.orEmpty()
                     toyActionRequest = null
                     view.settings.setSupportMultipleWindows(ToySquarePopupPolicy.isSquarePage(pageUrl))
@@ -916,7 +951,7 @@ actual fun RichBiliWebView(
                 }
 
                 override fun onPageCommitVisible(view: WebView, pageUrl: String?) {
-                    if (!pageUrl.isNullOrBlank()) activeMainFrameUrl = pageUrl
+                    updateActiveMainFrameUrl(pageUrl)
                     val script = bridgeScriptForPage(pageUrl, currentStartScript, toyActionBridgeToken)
                     if (!script.isNullOrBlank()) {
                         view.evaluateJavascript(script, null)
@@ -934,7 +969,7 @@ actual fun RichBiliWebView(
                 }
 
                 override fun onPageFinished(view: WebView, pageUrl: String?) {
-                    if (!pageUrl.isNullOrBlank()) activeMainFrameUrl = pageUrl
+                    updateActiveMainFrameUrl(pageUrl)
                     controller.canGoBack = view.canGoBack()
                     if (!pageUrl.isNullOrBlank()) {
                         controller.currentUrl = pageUrl
@@ -953,7 +988,7 @@ actual fun RichBiliWebView(
                     pageUrl: String?,
                     isReload: Boolean,
                 ) {
-                    if (!pageUrl.isNullOrBlank()) activeMainFrameUrl = pageUrl
+                    updateActiveMainFrameUrl(pageUrl)
                     view.settings.setSupportMultipleWindows(ToySquarePopupPolicy.isSquarePage(pageUrl))
                     controller.setToyDiagnosticsEnabled(
                         isBiliToyWebUrl(pageUrl.orEmpty()) || ToySquarePopupPolicy.isSquarePage(pageUrl),
@@ -965,6 +1000,65 @@ actual fun RichBiliWebView(
                     }
                     emitCookies(pageUrl)
                 }
+            }
+            setOnTouchListener { touchView, event ->
+                val pageUrl = activeMainFrameUrl
+                val touchedWebView = touchView as? WebView
+                if (touchedWebView != null && ToySquarePopupPolicy.isSquarePage(pageUrl) &&
+                    touchedWebView.url == pageUrl
+                ) {
+                    val actionName = when (event.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> "ACTION_DOWN"
+                        android.view.MotionEvent.ACTION_UP -> "ACTION_UP"
+                        android.view.MotionEvent.ACTION_CANCEL -> "ACTION_CANCEL"
+                        else -> null
+                    }
+                    if (actionName != null) {
+                        recordToyDiagnostic(controller, "square touch=$actionName")
+                    }
+                    when (event.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN,
+                        android.view.MotionEvent.ACTION_CANCEL -> toySquareSnapshotTracker.cancelPendingSnapshot()
+                        android.view.MotionEvent.ACTION_UP -> {
+                            toySquareSnapshotTracker.cancelPendingSnapshot()
+                            val capturedGeneration = toySquareSnapshotTracker.generation
+                            val capturedPageUrl = pageUrl
+                            lateinit var snapshotTask: Runnable
+                            snapshotTask = Runnable {
+                                if (toySquareSnapshotTracker.pendingSnapshot === snapshotTask) {
+                                    toySquareSnapshotTracker.pendingSnapshot = null
+                                }
+                                if (!controller.toyDiagnosticsEnabled ||
+                                    !isCurrentToySquareSnapshot(
+                                        capturedGeneration,
+                                        toySquareSnapshotTracker.generation,
+                                        capturedPageUrl,
+                                        activeMainFrameUrl,
+                                    ) || !ToySquarePopupPolicy.isSquarePage(activeMainFrameUrl) ||
+                                    touchedWebView.url != capturedPageUrl
+                                ) return@Runnable
+                                touchedWebView.evaluateJavascript(
+                                    "(typeof window.__biliToySquareSnapshot === 'function' ? window.__biliToySquareSnapshot() : 'missing')",
+                                ) { rawResult ->
+                                    if (!controller.toyDiagnosticsEnabled ||
+                                        !isCurrentToySquareSnapshot(
+                                            capturedGeneration,
+                                            toySquareSnapshotTracker.generation,
+                                            capturedPageUrl,
+                                            activeMainFrameUrl,
+                                        ) || !ToySquarePopupPolicy.isSquarePage(activeMainFrameUrl) ||
+                                        touchedWebView.url != capturedPageUrl
+                                    ) return@evaluateJavascript
+                                    val result = normalizeToySquareSnapshotResult(rawResult)
+                                    recordToyDiagnostic(controller, "square snapshot=$result")
+                                }
+                            }
+                            toySquareSnapshotTracker.pendingSnapshot = snapshotTask
+                            toySquareSnapshotTracker.handler.postDelayed(snapshotTask, 250L)
+                        }
+                    }
+                }
+                false
             }
             // 等 WebView 拿到真实尺寸后再首次 loadUrl，避免 Compose AndroidView 初始测量期间把 100vh 锁死成 0px。
             var initialLoadDispatched = false
@@ -1013,6 +1107,7 @@ actual fun RichBiliWebView(
             readAndroidWebCookies(domains, webView.url)
         }
         onDispose {
+            toySquareSnapshotTracker.invalidate()
             controller.setToyDiagnosticsEnabled(false)
             toyActionRequest = null
             controller.goBackAction = null
