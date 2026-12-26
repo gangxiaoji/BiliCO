@@ -310,8 +310,24 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
             rememberAuthorRequest(message.id, realSource(event.source));
             return;
         }
-        if (message.payload.kind !== "navigate") return;
-        var req = message.payload.req;
+        var payload = message.payload;
+        if (payload.kind === "jsb" && payload.method === "toy.navigate") {
+            var params = payload.params;
+            var jsbBvid = params && params.type === 1 && typeof params.id === "string" ? params.id : "";
+            if (!/^BV1[0-9A-Za-z]{9}$/.test(jsbBvid)) return;
+            event.stopImmediatePropagation();
+            event.stopPropagation();
+            try {
+                event.source.postMessage({
+                    ns: "toy-sdk-rpc", type: "response", id: message.id,
+                    payload: {ok: true, data: {code: 0, data: {}, message: ""}}
+                }, toyOrigin);
+                emitNativeAction("video", jsbBvid);
+            } catch (e) {}
+            return;
+        }
+        if (payload.kind !== "navigate") return;
+        var req = payload.req;
         var bvid = req && req.type === "video" && typeof req.id === "string" ? req.id : "";
         if (!/^BV1[0-9A-Za-z]{9}$/.test(bvid)) return;
         event.stopImmediatePropagation();
