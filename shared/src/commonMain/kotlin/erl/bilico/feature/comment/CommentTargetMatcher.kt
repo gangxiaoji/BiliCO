@@ -7,11 +7,12 @@ import erl.bilico.data.repository.CommentRepository
 internal data class MatchedCommentTarget(
     val root: Comment,
     val subReplyId: Long = 0L,
+    val subReply: Comment? = null,
 )
 
 /**
- * 根据动态卡片外露的推荐评论（作者昵称 + 正文预览）在评论列表里反查定位目标评论。
- * 优先匹配主楼（作者+正文 → 纯正文），其次匹配楼中楼预览回复；首屏未命中时最多再翻两页热评。
+ * 根据动态卡片外露的推荐评论（作者 UID / 昵称 + 正文预览）在评论列表里反查定位目标评论。
+ * 优先匹配主楼与楼中楼预览的强命中（作者 + 正文）；热评前几页未命中时继续查最新评论与高回复楼中楼。
  */
 internal suspend fun resolvePreviewMatchedComment(
     repository: CommentRepository,
@@ -21,81 +22,169 @@ internal suspend fun resolvePreviewMatchedComment(
     firstPageComments: List<Comment>,
     firstPageNextOffset: String?,
     firstPageEnd: Boolean,
-    matchAuthor: String,
-    matchText: String,
+    matchMid: Long = 0L,
+    matchAuthor: String = "",
+    matchText: String = "",
 ): MatchedCommentTarget? {
     val normQuery = normalizeCommentPreview(matchText)
-    if (normQuery.isEmpty() && matchAuthor.isBlank()) return null
     val normAuthor = matchAuthor.trim()
+    if (normQuery.isEmpty() && normAuthor.isEmpty() && matchMid <= 0L) return null
 
-    findCommentMatchInList(firstPageComments, normAuthor, normQuery)?.let { return it }
+    var bestFallback: ScoredMatch? = null
+
+    fun inspectBatch(comments: List<Comment>): MatchedCommentTarget? {
+        val candidate = findBestMatchInList(comments, matchMid, normAuthor, normQuery) ?: return null
+        if (candidate.score >= STRONG_MATCH_SCORE) return candidate.target
+        if (bestFallback == null || candidate.score > bestFallback!!.score) {
+            bestFallback = candidate
+        }
+        return null
+    }
+
+    inspectBatch(firstPageComments)?.let { return it }
 
     var offset = firstPageNextOffset
     var isEnd = firstPageEnd
     var pagesChecked = 0
-    while (!isEnd && offset != null && pagesChecked < 2) {
+    while (!isEnd && offset != null && pagesChecked < MAX_EXTRA_HOT_PAGES) {
         pagesChecked++
         val next = repository.mainComments(oid, offset, type, CommentSort.Hot, fallbackUpMid = upMid).getOrNull()
             ?: break
-        findCommentMatchInList(next.comments, normAuthor, normQuery)?.let { return it }
+        inspectBatch(next.comments)?.let { return it }
         offset = next.nextOffset
         isEnd = next.isEnd || next.comments.isEmpty()
     }
-    return null
+
+    // 部分视频动态的外露评论来自近期关注好友或刚发布的新评，补查最新评论前两页。
+    for (page in 1..MAX_NEWEST_PAGES) {
+        val newest = repository.newestPage(oid, page, type, fallbackUpMid = upMid).getOrNull() ?: break
+        inspectBatch(newest.comments)?.let { return it }
+        if (newest.isEnd || newest.comments.isEmpty()) break
+    }
+
+    // 热评外露有时是高赞楼中楼且未落在主楼前 2~3 条预览里，补查首屏热门主楼的楼中楼首屏。
+    val subProbeRoots = firstPageComments
+        .asSequence()
+        .filter { it.replyCount > it.replies.size }
+        .sortedByDescending { if (it.upReplied) Int.MAX_VALUE else it.replyCount }
+        .take(MAX_SUB_PROBE_ROOTS)
+        .toList()
+    for (root in subProbeRoots) {
+        val subPage = repository.replies(oid, root.id, page = 1, pageSize = 20, type = type, fallbackUpMid = upMid)
+            .getOrNull()
+            ?: continue
+        val subHit = findBestSubMatch(root, subPage.replies, matchMid, normAuthor, normQuery) ?: continue
+        if (subHit.score >= STRONG_MATCH_SCORE) return subHit.target
+        if (bestFallback == null || subHit.score > bestFallback!!.score) {
+            bestFallback = subHit
+        }
+    }
+
+    return bestFallback?.target
 }
 
-private fun findCommentMatchInList(
+internal data class ScoredMatch(
+    val target: MatchedCommentTarget,
+    val score: Int,
+)
+
+internal fun findBestMatchInList(
     comments: List<Comment>,
+    matchMid: Long,
     author: String,
     normQuery: String,
-): MatchedCommentTarget? {
-    // 1. 强匹配：作者名一致 + 正文匹配（主楼）
-    if (author.isNotEmpty() && normQuery.isNotEmpty()) {
-        comments.firstOrNull { c ->
-            c.userName.trim().equals(author, ignoreCase = true) &&
-                previewContentMatches(c.content, normQuery)
-        }?.let { return MatchedCommentTarget(it) }
-
-        // 2. 强匹配：作者名一致 + 正文匹配（楼中楼预览）
-        for (root in comments) {
-            val sub = root.replies.firstOrNull { r ->
-                r.userName.trim().equals(author, ignoreCase = true) &&
-                    previewContentMatches(r.content, normQuery)
-            }
-            if (sub != null) return MatchedCommentTarget(root, sub.id)
+): ScoredMatch? {
+    var best: ScoredMatch? = null
+    fun offer(target: MatchedCommentTarget, score: Int) {
+        if (best == null || score > best!!.score) {
+            best = ScoredMatch(target, score)
         }
     }
 
-    // 3. 正文匹配（主楼）
-    if (normQuery.isNotEmpty()) {
-        comments.firstOrNull { previewContentMatches(it.content, normQuery) }
-            ?.let { return MatchedCommentTarget(it) }
+    val hasAuthorHint = matchMid > 0L || author.isNotEmpty()
+    val isImagePlaceholder = isImageOnlyQuery(normQuery)
 
-        // 4. 正文匹配（楼中楼预览）
-        for (root in comments) {
-            val sub = root.replies.firstOrNull { previewContentMatches(it.content, normQuery) }
-            if (sub != null) return MatchedCommentTarget(root, sub.id)
+    for (root in comments) {
+        val rootAuthorHit = authorMatches(root, matchMid, author)
+        val rootContentHit = normQuery.isNotEmpty() && !isImagePlaceholder && previewContentMatches(root.content, normQuery)
+        val rootImageHit = isImagePlaceholder && root.pictures.isNotEmpty()
+        when {
+            rootAuthorHit && rootContentHit -> return ScoredMatch(MatchedCommentTarget(root), STRONG_ROOT_SCORE)
+            rootAuthorHit && rootImageHit -> return ScoredMatch(MatchedCommentTarget(root), STRONG_ROOT_IMAGE_SCORE)
+            rootContentHit -> offer(MatchedCommentTarget(root), CONTENT_ROOT_SCORE)
+            rootAuthorHit && (!hasAuthorHint || normQuery.isEmpty() || (isImagePlaceholder && root.content.isBlank())) ->
+                offer(MatchedCommentTarget(root), AUTHOR_ONLY_ROOT_SCORE)
+        }
+
+        val subMatch = findBestSubMatch(root, root.replies, matchMid, author, normQuery)
+        if (subMatch != null) {
+            if (subMatch.score >= STRONG_MATCH_SCORE) return subMatch
+            offer(subMatch.target, subMatch.score)
         }
     }
-
-    // 5. 兜底：若评论是纯图片/表情导致文本为空，按作者名匹配
-    if (author.isNotEmpty()) {
-        comments.firstOrNull { it.userName.trim().equals(author, ignoreCase = true) }
-            ?.let { return MatchedCommentTarget(it) }
-    }
-    return null
+    return best
 }
 
-private fun previewContentMatches(commentContent: String, normQuery: String): Boolean {
+private fun findBestSubMatch(
+    root: Comment,
+    subReplies: List<Comment>,
+    matchMid: Long,
+    author: String,
+    normQuery: String,
+): ScoredMatch? {
+    var best: ScoredMatch? = null
+    fun offer(target: MatchedCommentTarget, score: Int) {
+        if (best == null || score > best!!.score) {
+            best = ScoredMatch(target, score)
+        }
+    }
+    val isImagePlaceholder = isImageOnlyQuery(normQuery)
+    for (sub in subReplies) {
+        val subAuthorHit = authorMatches(sub, matchMid, author)
+        val subContentHit = normQuery.isNotEmpty() && !isImagePlaceholder && previewContentMatches(sub.content, normQuery)
+        val subImageHit = isImagePlaceholder && sub.pictures.isNotEmpty()
+        when {
+            subAuthorHit && subContentHit -> return ScoredMatch(MatchedCommentTarget(root, sub.id, sub), STRONG_SUB_SCORE)
+            subAuthorHit && subImageHit -> return ScoredMatch(MatchedCommentTarget(root, sub.id, sub), STRONG_SUB_IMAGE_SCORE)
+            subContentHit -> offer(MatchedCommentTarget(root, sub.id, sub), CONTENT_SUB_SCORE)
+            subAuthorHit && (normQuery.isEmpty() || (isImagePlaceholder && sub.content.isBlank())) ->
+                offer(MatchedCommentTarget(root, sub.id, sub), AUTHOR_ONLY_SUB_SCORE)
+        }
+    }
+    return best
+}
+
+private fun authorMatches(comment: Comment, matchMid: Long, author: String): Boolean {
+    if (matchMid > 0L && comment.mid == matchMid) return true
+    if (author.isNotEmpty() && comment.userName.trim().equals(author, ignoreCase = true)) return true
+    return false
+}
+
+private fun isImageOnlyQuery(normQuery: String): Boolean =
+    normQuery == "[图片]" || normQuery == "[图片评论]"
+
+internal fun previewContentMatches(commentContent: String, normQuery: String): Boolean {
     val normContent = normalizeCommentPreview(commentContent)
     if (normContent.isEmpty() || normQuery.isEmpty()) return false
     if (normContent == normQuery) return true
     val probe = if (normQuery.length > 24) normQuery.substring(0, 24) else normQuery
-    return normContent.contains(probe, ignoreCase = true) ||
-        (normContent.length >= 4 && normQuery.contains(normContent, ignoreCase = true))
+    if (normContent.contains(probe, ignoreCase = true)) return true
+    if (normContent.length >= 4 && normQuery.contains(normContent, ignoreCase = true)) return true
+    val strippedQuery = stripTrailingImageTag(normQuery)
+    val strippedContent = stripTrailingImageTag(normContent)
+    if (strippedQuery.isNotEmpty() && strippedContent.isNotEmpty()) {
+        if (strippedContent == strippedQuery) return true
+        val strippedProbe = if (strippedQuery.length > 24) strippedQuery.substring(0, 24) else strippedQuery
+        if (strippedContent.contains(strippedProbe, ignoreCase = true)) return true
+        if (strippedContent.length >= 4 && strippedQuery.contains(strippedContent, ignoreCase = true)) return true
+    }
+    return false
 }
 
-private fun normalizeCommentPreview(raw: String): String {
+private fun stripTrailingImageTag(text: String): String =
+    text.removeSuffix("[图片]").removeSuffix("[图片评论]").trim()
+
+internal fun normalizeCommentPreview(raw: String): String {
     var s = raw.trim()
     // 去掉楼中楼自带的「回复 @xxx :」前缀
     if (s.startsWith("回复 @")) {
@@ -108,3 +197,17 @@ private fun normalizeCommentPreview(raw: String): String {
     }
     return s
 }
+
+private const val MAX_EXTRA_HOT_PAGES = 8
+private const val MAX_NEWEST_PAGES = 2
+private const val MAX_SUB_PROBE_ROOTS = 6
+
+private const val STRONG_ROOT_SCORE = 100
+private const val STRONG_SUB_SCORE = 95
+private const val STRONG_ROOT_IMAGE_SCORE = 90
+private const val STRONG_SUB_IMAGE_SCORE = 85
+private const val STRONG_MATCH_SCORE = 85
+private const val CONTENT_ROOT_SCORE = 60
+private const val CONTENT_SUB_SCORE = 55
+private const val AUTHOR_ONLY_ROOT_SCORE = 30
+private const val AUTHOR_ONLY_SUB_SCORE = 25

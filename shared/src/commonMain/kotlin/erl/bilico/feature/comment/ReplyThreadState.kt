@@ -30,22 +30,26 @@ class ReplyThreadController {
         private set
     var targetReplyId by mutableLongStateOf(0L)
         private set
+    var targetReply by mutableStateOf<Comment?>(null)
+        private set
     internal var coverOpaque by mutableStateOf(false)
     internal var itemsSnapshot by mutableStateOf<List<Comment>>(emptyList())
     var onSubReplyAdded: ((Long, Comment) -> Unit)? = null
     var onSubReplyDeleted: ((Long, Long) -> Unit)? = null
     var onRootDeleted: ((Long) -> Unit)? = null
 
-    fun open(comment: Comment, targetId: Long = 0L) {
+    fun open(comment: Comment, targetId: Long = 0L, targetReply: Comment? = null) {
         coverOpaque = false
         root = comment
         targetReplyId = targetId
+        this.targetReply = targetReply
     }
 
     fun close() {
         coverOpaque = false
         root = null
         targetReplyId = 0L
+        targetReply = null
     }
 }
 
@@ -56,6 +60,8 @@ internal class ReplyDetailState(
     private val type: Int,
     private val upMid: Long,
     initialRoot: Comment,
+    private val initialTargetReplyId: Long = 0L,
+    private val initialTargetReply: Comment? = null,
     private val scope: CoroutineScope,
     private val onSubReplyAdded: (Comment) -> Unit,
     private val onSubReplyDeleted: (Long) -> Unit,
@@ -128,7 +134,26 @@ internal class ReplyDetailState(
                         totalCount = maxOf(totalCount, page.total, page.replies.size)
                         forwardPage = 1
                         nextNewPage = 0
-                        items = orderSubReplies(page.replies, targetSort).distinctBy { it.id }
+                        var ordered = orderSubReplies(page.replies, targetSort).distinctBy { it.id }
+                        // 跳转指定楼中楼回复且首屏不含该回复时，把目标回复置顶进首屏，避免翻页前完全找不到。
+                        if (!preserveExisting && targetSort == ReplySort.Old && initialTargetReplyId > 0L &&
+                            ordered.none { it.id == initialTargetReplyId }
+                        ) {
+                            val pinned = initialTargetReply?.takeIf { it.id == initialTargetReplyId }
+                                ?: rootComment.replies.firstOrNull { it.id == initialTargetReplyId }
+                                ?: container.comments.subReplyById(
+                                    oid = oid,
+                                    rootId = rootId,
+                                    replyId = initialTargetReplyId,
+                                    type = type,
+                                    fallbackUpMid = upMid,
+                                )
+                            if (reqGen != generation) return@onSuccess
+                            if (pinned != null) {
+                                ordered = listOf(pinned) + ordered.filterNot { it.id == pinned.id }
+                            }
+                        }
+                        items = ordered
                         isEnd = page.replies.isEmpty() || page.replies.size >= page.total
                         renderedSort = targetSort
                     }
@@ -379,18 +404,22 @@ internal fun rememberReplyDetailState(
     type: Int,
     upMid: Long = 0L,
     comment: Comment,
+    initialTargetReplyId: Long = 0L,
+    initialTargetReply: Comment? = null,
     onSubReplyAdded: (Comment) -> Unit,
     onSubReplyDeleted: (Long) -> Unit,
     onRootDeleted: () -> Unit,
 ): ReplyDetailState {
     val scope = rememberCoroutineScope()
-    return remember(comment.id, oid, type, upMid) {
+    return remember(comment.id, oid, type, upMid, initialTargetReplyId) {
         ReplyDetailState(
             container = container,
             oid = oid,
             type = type,
             upMid = upMid,
             initialRoot = comment,
+            initialTargetReplyId = initialTargetReplyId,
+            initialTargetReply = initialTargetReply,
             scope = scope,
             onSubReplyAdded = onSubReplyAdded,
             onSubReplyDeleted = onSubReplyDeleted,

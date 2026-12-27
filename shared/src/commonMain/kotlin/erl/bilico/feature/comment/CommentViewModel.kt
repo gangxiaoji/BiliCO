@@ -24,6 +24,7 @@ class CommentViewModel(
     private val upMid: Long = 0L,
     private val targetMatchAuthor: String = "",
     private val targetMatchText: String = "",
+    private val targetMatchMid: Long = 0L,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CommentUiState())
@@ -62,8 +63,13 @@ class CommentViewModel(
                     newestPage = if (sort == CommentSort.New) 1 else 0
                     var mergedItems = page.comments
                     var focusRootId = 0L
-                    var pendingReplyDialog: Pair<Comment, Long>? = null
-                    if (!targetHandled && (targetRootId > 0L || targetReplyId > 0L || targetMatchText.isNotBlank()) && sort == CommentSort.Hot) {
+                    var pendingReplyDialog: PendingReplyTarget? = null
+                    val hasTarget = targetRootId > 0L ||
+                        targetReplyId > 0L ||
+                        targetMatchText.isNotBlank() ||
+                        targetMatchAuthor.isNotBlank() ||
+                        targetMatchMid > 0L
+                    if (!targetHandled && hasTarget && sort == CommentSort.Hot) {
                         targetHandled = true
                         if (targetRootId > 0L || targetReplyId > 0L) {
                             val lookupRootId = if (targetRootId > 0L) targetRootId else targetReplyId
@@ -79,20 +85,27 @@ class CommentViewModel(
                                 mergedItems = listOf(resolvedRoot) + page.comments.filterNot { it.id == resolvedRoot.id }
                                 focusRootId = resolvedRoot.id
                                 if (targetReplyId > 0L && targetReplyId != resolvedRoot.id) {
-                                    pendingReplyDialog = resolvedRoot to targetReplyId
+                                    val cachedSub = resolvedRoot.replies.firstOrNull { it.id == targetReplyId }
+                                    pendingReplyDialog = PendingReplyTarget(resolvedRoot, targetReplyId, cachedSub)
                                 }
                             }
                         } else {
                             val matched = resolvePreviewMatchedComment(
                                 repository, oid, type, upMid,
                                 page.comments, page.nextOffset, page.isEnd,
-                                targetMatchAuthor, targetMatchText,
+                                matchMid = targetMatchMid,
+                                matchAuthor = targetMatchAuthor,
+                                matchText = targetMatchText,
                             )
                             if (matched != null) {
                                 mergedItems = listOf(matched.root) + page.comments.filterNot { it.id == matched.root.id }
                                 focusRootId = matched.root.id
                                 if (matched.subReplyId > 0L && matched.subReplyId != matched.root.id) {
-                                    pendingReplyDialog = matched.root to matched.subReplyId
+                                    pendingReplyDialog = PendingReplyTarget(
+                                        root = matched.root,
+                                        targetReplyId = matched.subReplyId,
+                                        targetReply = matched.subReply,
+                                    )
                                 }
                             }
                         }

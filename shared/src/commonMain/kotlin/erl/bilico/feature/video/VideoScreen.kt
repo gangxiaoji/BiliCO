@@ -92,6 +92,7 @@ fun VideoScreen(
     commentTargetId: Long = 0L,
     commentMatchAuthor: String = "",
     commentMatchText: String = "",
+    commentMatchMid: Long = 0L,
     offline: Boolean = false,
     promoted: Boolean = false,
     cover: String = "",
@@ -279,7 +280,11 @@ fun VideoScreen(
         if (screenLocked && !locked && fullscreen && !inPipMode && deviceSide == 0) applyFullscreen(true)
         screenLocked = locked
     }
-    val hasCommentTarget = commentRootId > 0L || commentTargetId > 0L || commentMatchText.isNotBlank()
+    val hasCommentTarget = commentRootId > 0L ||
+        commentTargetId > 0L ||
+        commentMatchText.isNotBlank() ||
+        commentMatchAuthor.isNotBlank() ||
+        commentMatchMid > 0L
     val detailPager = rememberPagerState(
         initialPage = if (hasCommentTarget) 1 else 0,
         pageCount = { DETAIL_PAGES.size },
@@ -981,6 +986,7 @@ fun VideoScreen(
                 backEnabled = !fullscreen,
                 commentRootId = commentRootId, commentTargetId = commentTargetId,
                 commentMatchAuthor = commentMatchAuthor, commentMatchText = commentMatchText,
+                commentMatchMid = commentMatchMid,
                 sponsorLabel = sponsorLabel,
                 promotedBadge = promotedBadge,
                 layoutMode = detailLayoutMode,

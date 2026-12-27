@@ -20,6 +20,7 @@ import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,6 +52,7 @@ import erl.bilico.feature.comment.CommentViewModel
 import erl.bilico.feature.comment.LocalCommentTarget
 import erl.bilico.feature.comment.ReplyDetailOverlay
 import erl.bilico.feature.comment.ReplyThreadController
+import erl.bilico.feature.comment.rememberCommentFocusHighlight
 import erl.bilico.feature.comment.rememberInlineCommentRevealState
 import erl.bilico.feature.comment.rememberSortFadeTransition
 import erl.bilico.ui.BlurEffectsEnabled
@@ -106,6 +108,7 @@ fun DynamicDetailScreen(
     container: AppContainer, nav: NavState, dynamicId: String,
     commentRootId: Long = 0L, commentTargetId: Long = 0L,
     commentMatchAuthor: String = "", commentMatchText: String = "",
+    commentMatchMid: Long = 0L,
 ) {
     val cleanId = remember(dynamicId) { dynamicId.trim() }
     var item by remember(cleanId) { mutableStateOf(container.dynamic.peekSeed(cleanId)) }
@@ -178,10 +181,13 @@ fun DynamicDetailScreen(
     val commentOid = currentItem?.commentOid ?: 0L
     val commentType = currentItem?.commentType?.takeIf { it > 0 } ?: 17
     val commentViewModel: CommentViewModel? = if (enterSettled && commentOid > 0L) {
-        viewModel(key = "dyn-comment-$commentType-$commentOid-$commentRootId-$commentTargetId-${commentMatchText.hashCode()}") {
+        viewModel(key = "dyn-comment-$commentType-$commentOid-$commentRootId-$commentTargetId-$commentMatchMid-${commentMatchAuthor.hashCode()}-${commentMatchText.hashCode()}") {
             CommentViewModel(
                 container.comments, commentOid, commentType, commentRootId, commentTargetId,
-                upMid = currentItem?.authorMid ?: 0L, targetMatchAuthor = commentMatchAuthor, targetMatchText = commentMatchText,
+                upMid = currentItem?.authorMid ?: 0L,
+                targetMatchAuthor = commentMatchAuthor,
+                targetMatchText = commentMatchText,
+                targetMatchMid = commentMatchMid,
             )
         }
     } else {
@@ -211,6 +217,8 @@ fun DynamicDetailScreen(
     )
     val replyThread = remember(cleanId) { ReplyThreadController() }
     var composeTarget by remember { mutableStateOf<DynComposeTarget?>(null) }
+    var highlightedCommentId by remember(cleanId) { mutableLongStateOf(0L) }
+    val highlightStrength = rememberCommentFocusHighlight(highlightedCommentId) { highlightedCommentId = 0L }
 
     LaunchedEffect(commentViewModel, replyThread) {
         if (commentViewModel != null) {
@@ -221,19 +229,23 @@ fun DynamicDetailScreen(
     }
 
     BindScrollToTop(listState)
-    LaunchedEffect(commentState?.focusRootId, visibleComments.size, enterSettled, isLandscape) {
+    LaunchedEffect(commentState?.focusRootId, sortTransition.currentItems, enterSettled, commentsSettled, isLandscape) {
         val focusId = commentState?.focusRootId ?: 0L
-        if (enterSettled && focusId > 0L && visibleComments.isNotEmpty()) {
-            val idx = visibleComments.indexOfFirst { it.id == focusId }
-            val headerOffset = if (isLandscape) 1 else 2
-            listState.animateScrollToItem(if (idx >= 0) headerOffset + idx else headerOffset - 1)
-            commentViewModel?.consumeFocusTarget()
+        if (enterSettled && commentsSettled && focusId > 0L && sortTransition.currentItems.isNotEmpty()) {
+            val idx = sortTransition.currentItems.indexOfFirst { it.id == focusId }
+            if (idx >= 0) {
+                highlightedCommentId = focusId
+                withFrameNanos { }
+                val headerOffset = if (isLandscape) 1 else 2
+                listState.animateScrollToItem(headerOffset + idx)
+                commentViewModel?.consumeFocusTarget()
+            }
         }
     }
 
     LaunchedEffect(commentState?.pendingReplyDialog) {
         val pending = commentState?.pendingReplyDialog ?: return@LaunchedEffect
-        replyThread.open(pending.first, pending.second)
+        replyThread.open(pending.root, pending.targetReplyId, pending.targetReply)
         commentViewModel?.consumeReplyDialog()
     }
     LaunchedEffect(listState, commentViewModel, isLandscape) {
@@ -363,6 +375,8 @@ fun DynamicDetailScreen(
                                 onReply = { composeTarget = DynComposeTarget.Reply(it) },
                                 onOpenImage = { imgs, idx -> imageViewer = imgs to idx },
                                 headerTopPadding = false,
+                                highlightedCommentId = highlightedCommentId,
+                                highlightStrength = highlightStrength,
                             )
                         }
                     }
@@ -436,6 +450,8 @@ fun DynamicDetailScreen(
                                     onReply = { composeTarget = DynComposeTarget.Reply(it) },
                                     onOpenImage = { imgs, idx -> imageViewer = imgs to idx },
                                     headerTopPadding = true,
+                                    highlightedCommentId = highlightedCommentId,
+                                    highlightStrength = highlightStrength,
                                 )
                             }
                         }

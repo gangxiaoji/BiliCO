@@ -16,6 +16,12 @@ import io.github.suqi8.coui.kmp.basic.TabRowDefaults
 import io.github.suqi8.coui.kmp.basic.TabRowWithContour
 import kotlin.math.ceil
 
+data class PendingReplyTarget(
+    val root: Comment,
+    val targetReplyId: Long,
+    val targetReply: Comment? = null,
+)
+
 data class CommentUiState(
     val items: List<Comment> = emptyList(),
     val isLoading: Boolean = true,
@@ -29,7 +35,7 @@ data class CommentUiState(
     val sort: CommentSort = CommentSort.Hot,
     val renderedSort: CommentSort = CommentSort.Hot,
     val focusRootId: Long = 0L,
-    val pendingReplyDialog: Pair<Comment, Long>? = null,
+    val pendingReplyDialog: PendingReplyTarget? = null,
 )
 
 /** 评论排序迷你分段标签栏（最热 / 最新），对应 COUI `SegmentButton.Tiny` 规格。 */

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,6 +24,7 @@ import erl.bilico.ui.components.RichCommentText
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.line.Comment
+import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import io.github.suqi8.coui.kmp.theme.COUITheme
 
 /**
@@ -60,7 +60,7 @@ internal fun DynamicHotReplies(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(SquircleShape(6.dp))
                         .then(
                             if (onClickReply != null) {
                                 Modifier.clickable { onClickReply(reply) }
@@ -82,6 +82,7 @@ internal fun DynamicHotReplies(
                     RichCommentText(
                         content = reply.text,
                         emotes = reply.emotes,
+                        enableLinks = false,
                         modifier = Modifier.weight(1f),
                         style = COUITheme.textStyles.body2.copy(
                             fontSize = 13.sp,

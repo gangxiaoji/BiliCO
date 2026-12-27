@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +68,7 @@ import erl.bilico.feature.comment.LocalCommentTarget
 import erl.bilico.feature.comment.ReplyDetailOverlay
 import erl.bilico.feature.comment.ReplyThreadController
 import erl.bilico.feature.comment.inlineCommentSectionItems
+import erl.bilico.feature.comment.rememberCommentFocusHighlight
 import erl.bilico.feature.comment.rememberInlineCommentRevealState
 import erl.bilico.feature.comment.rememberSortFadeTransition
 import erl.bilico.feature.dynamic.DynamicCommentFab
@@ -175,6 +177,7 @@ fun ArticleScreen(
     container: AppContainer, nav: NavState, cvId: Long, initialTitle: String,
     commentRootId: Long = 0L, commentTargetId: Long = 0L,
     commentMatchAuthor: String = "", commentMatchText: String = "",
+    commentMatchMid: Long = 0L,
 ) {
     val viewModel: ArticleViewModel = viewModel(key = "article-$cvId") { ArticleViewModel() }
     LaunchedEffect(cvId) {
@@ -184,6 +187,7 @@ fun ArticleScreen(
         container = container, nav = nav, viewModel = viewModel, initialTitle = initialTitle,
         commentRootId = commentRootId, commentTargetId = commentTargetId,
         commentMatchAuthor = commentMatchAuthor, commentMatchText = commentMatchText,
+        commentMatchMid = commentMatchMid,
         reload = { viewModel.load(cvId) { container.articles.article(cvId) } },
     )
 }
@@ -214,6 +218,7 @@ private fun ArticlePage(
     container: AppContainer, nav: NavState, viewModel: ArticleViewModel, initialTitle: String,
     commentRootId: Long = 0L, commentTargetId: Long = 0L,
     commentMatchAuthor: String = "", commentMatchText: String = "",
+    commentMatchMid: Long = 0L,
     reload: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -269,12 +274,13 @@ private fun ArticlePage(
     val commentOid = article?.commentOid ?: 0L
     val commentType = article?.commentType?.takeIf { it > 0 } ?: 12
     val commentViewModel: CommentViewModel? = if (enterSettled && commentOid > 0L) {
-        viewModel(key = "art-comment-$commentType-$commentOid-$commentRootId-$commentTargetId-${commentMatchText.hashCode()}") {
+        viewModel(key = "art-comment-$commentType-$commentOid-$commentRootId-$commentTargetId-$commentMatchMid-${commentMatchAuthor.hashCode()}-${commentMatchText.hashCode()}") {
             CommentViewModel(
                 container.comments, commentOid, commentType, commentRootId, commentTargetId,
                 upMid = article?.authorMid ?: 0L,
                 targetMatchAuthor = commentMatchAuthor,
                 targetMatchText = commentMatchText,
+                targetMatchMid = commentMatchMid,
             )
         }
     } else {
@@ -330,21 +336,27 @@ private fun ArticlePage(
         }
     }
 
+    var highlightedCommentId by remember(commentOid, commentType) { mutableLongStateOf(0L) }
+    val highlightStrength = rememberCommentFocusHighlight(highlightedCommentId) { highlightedCommentId = 0L }
+
     BindScrollToTop(if (isLandscape) articleListState else listState)
 
-    LaunchedEffect(commentState?.focusRootId, visibleComments.size, enterSettled, isLandscape, commentHeaderIndex) {
+    LaunchedEffect(commentState?.focusRootId, sortTransition.currentItems, enterSettled, commentsSettled, isLandscape, commentHeaderIndex) {
         val focusId = commentState?.focusRootId ?: 0L
-        if (enterSettled && focusId > 0L && visibleComments.isNotEmpty()) {
-            val idx = visibleComments.indexOfFirst { it.id == focusId }
-            val targetIdx = if (idx >= 0) commentHeaderIndex + 1 + idx else commentHeaderIndex
-            listState.animateScrollToItem(targetIdx)
-            commentViewModel?.consumeFocusTarget()
+        if (enterSettled && commentsSettled && focusId > 0L && sortTransition.currentItems.isNotEmpty()) {
+            val idx = sortTransition.currentItems.indexOfFirst { it.id == focusId }
+            if (idx >= 0) {
+                highlightedCommentId = focusId
+                withFrameNanos { }
+                listState.animateScrollToItem(commentHeaderIndex + 1 + idx)
+                commentViewModel?.consumeFocusTarget()
+            }
         }
     }
 
     LaunchedEffect(commentState?.pendingReplyDialog) {
         val pending = commentState?.pendingReplyDialog ?: return@LaunchedEffect
-        replyThread.open(pending.first, pending.second)
+        replyThread.open(pending.root, pending.targetReplyId, pending.targetReply)
         commentViewModel?.consumeReplyDialog()
     }
 
@@ -468,6 +480,8 @@ private fun ArticlePage(
                                 onReply = { composeTarget = ArticleComposeTarget.Reply(it) },
                                 onOpenImage = { imgs, idx -> viewer = imgs to idx },
                                 headerTopPadding = false,
+                                highlightedCommentId = highlightedCommentId,
+                                highlightStrength = highlightStrength,
                             )
                         }
                     }
@@ -514,6 +528,8 @@ private fun ArticlePage(
                                     onReply = { composeTarget = ArticleComposeTarget.Reply(it) },
                                     onOpenImage = { imgs, idx -> viewer = imgs to idx },
                                     headerTopPadding = true,
+                                    highlightedCommentId = highlightedCommentId,
+                                    highlightStrength = highlightStrength,
                                 )
                             }
                         }

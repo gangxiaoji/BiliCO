@@ -300,6 +300,7 @@ data class DynamicHotReply(
     val text: String,
     val emotes: Map<String, EmoteImage> = emptyMap(),
     val rpid: Long = 0L,
+    val authorMid: Long = 0L,
     val authorName: String = "",
     val contentText: String = "",
 )

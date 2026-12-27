@@ -124,6 +124,8 @@ interface BiliApi {
 
     suspend fun subComments(params: Map<String, String>): ReplyResponse
 
+    suspend fun dialogComments(params: Map<String, String>): ReplyResponse
+
     suspend fun addComment(fields: Map<String, String>): AddReplyResponse
 
     suspend fun emotePanel(business: String = "reply"): EmotePanelResponse
