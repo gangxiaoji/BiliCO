@@ -344,7 +344,6 @@ fun VideoScreen(
                 viewModel.preserveResumePosition(position)
             }
             if (!staysInOrb) {
-                if (player?.isPlaying == true) player.pause()
                 if (playbackEntry?.exiting != true) {
                     isPlaying = false
                 }
@@ -471,6 +470,7 @@ fun VideoScreen(
     if (player != null) {
         VideoPlaybackEffects(
             player = player, bvid = bvid, isTop = isTop && !otherVideoExiting, isActiveRoute = isActiveRoute,
+            pauseWhenCovered = !isTop && !staysInOrb,
             isPlaying = isPlaying, state = state, viewModel = viewModel,
             container = container, nav = nav, clock = clock,
             attempts = playbackAttempts, effectiveSpeed = effectiveSpeed,
