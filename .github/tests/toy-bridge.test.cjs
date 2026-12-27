@@ -376,6 +376,7 @@ function createHarness({ nativeBridgeAvailable = true, nativeExpectedToken = ACT
     frameWindow,
     nativeActions,
     nativeRejections,
+    location,
     logs: parsedLogs,
     otherMessages,
     otherWindow,
@@ -508,6 +509,111 @@ function testJsbVideoNavigationAndTrustBoundaries() {
     1,
     'only valid trusted JSB video navigation emits a native video action',
   );
+}
+
+function testGameHubToyNavigateRoutesSlugSafely() {
+  const h = createHarness();
+  h.location.pathname = '/toy/GameHub/index.html';
+  h.location.href = `${PAGE_ORIGIN}/toy/GameHub/index.html`;
+  let hostNavigationRequests = 0;
+  h.window.addEventListener('message', (event) => {
+    const message = event.data;
+    if (message?.type !== 'request' || message.payload?.method !== 'toy.navigate') return;
+    hostNavigationRequests += 1;
+    event.source.postMessage({
+      ns: 'toy-sdk-rpc', type: 'response', id: message.id, payload: { ok: false },
+    }, TOY_ORIGIN);
+  });
+
+  const valid = h.dispatchMessage({
+    data: rpcRequest('gamehub-child-private-id', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: 6, id: 'volcano-child-slug' },
+    }),
+  });
+  assert.equal(valid.stopped, true, 'trusted GameHub child-Toy navigation is handled before the failing host path');
+  assert.equal(
+    h.location.href,
+    `${PAGE_ORIGIN}/toy/volcano-child-slug/index.html`,
+    'a valid slug navigates to the canonical same-WebView Toy page',
+  );
+  assert.equal(hostNavigationRequests, 0, 'the host error handler does not receive the supported GameHub request');
+  assert.deepEqual(
+    h.frameMessages.filter(({ message }) => message.id === 'gamehub-child-private-id'),
+    [{
+      message: {
+        ns: 'toy-sdk-rpc', type: 'response', id: 'gamehub-child-private-id',
+        payload: { ok: true, data: { code: 0, data: {}, message: '' } },
+      },
+      targetOrigin: TOY_ORIGIN,
+    }],
+    'the GameHub iframe receives the successful navigation acknowledgement',
+  );
+  assert.ok(h.logs().some((entry) =>
+    entry.event === 'toy-navigate-response' && entry.result === 'success'),
+  'the successful GameHub response remains diagnosable');
+  assert.equal(
+    JSON.stringify(h.logs()).includes('volcano-child-slug'),
+    false,
+    'diagnostics do not expose the child Toy slug',
+  );
+
+  h.location.href = `${PAGE_ORIGIN}/toy/GameHub/index.html`;
+  const stringType = h.dispatchMessage({
+    data: rpcRequest('gamehub-string-type-private-id', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: '6', id: 'string-type-child' },
+    }),
+  });
+  assert.equal(stringType.stopped, true, 'numeric-string type 6 follows the same strict GameHub route');
+  assert.equal(
+    h.location.href,
+    `${PAGE_ORIGIN}/toy/string-type-child/index.html`,
+    'numeric-string type 6 uses the canonical Toy URL',
+  );
+  assert.equal(
+    JSON.stringify(h.logs()).includes('string-type-child'),
+    false,
+    'diagnostics also omit the numeric-string request target',
+  );
+
+  h.location.href = `${PAGE_ORIGIN}/toy/GameHub/index.html`;
+  const invalidSlug = h.dispatchMessage({
+    data: rpcRequest('gamehub-invalid-private-id', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: 6, id: '../outside' },
+    }),
+  });
+  assert.equal(invalidSlug.stopped, false, 'path-like IDs are not accepted as Toy slugs');
+  assert.equal(h.location.href, `${PAGE_ORIGIN}/toy/GameHub/index.html`, 'an invalid slug cannot change the URL');
+  assert.equal(hostNavigationRequests, 1, 'invalid navigation remains with the official host path');
+
+  h.location.pathname = '/toy/other-game/index.html';
+  h.location.href = `${PAGE_ORIGIN}/toy/other-game/index.html`;
+  const wrongPage = h.dispatchMessage({
+    data: rpcRequest('not-gamehub-private-id', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: 6, id: 'another-child' },
+    }),
+  });
+  assert.equal(wrongPage.stopped, false, 'type=6 routing stays scoped to the official GameHub page');
+  assert.equal(h.location.href, `${PAGE_ORIGIN}/toy/other-game/index.html`, 'other Toy pages are not redirected');
+
+  h.location.pathname = '/toy/GameHub/index.html';
+  h.location.href = `${PAGE_ORIGIN}/toy/GameHub/index.html`;
+  const untrusted = h.dispatchMessage({
+    data: rpcRequest('untrusted-gamehub-private-id', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: 6, id: 'untrusted-child' },
+    }),
+    origin: 'https://untrusted.example',
+  });
+  assert.equal(untrusted.stopped, false, 'untrusted origins cannot navigate even with a valid Toy slug');
+  assert.equal(h.location.href, `${PAGE_ORIGIN}/toy/GameHub/index.html`, 'untrusted messages cannot change the URL');
+
+  const untrustedSource = h.dispatchMessage({
+    data: rpcRequest('untrusted-source-private-id', {
+      kind: 'jsb', method: 'toy.navigate', params: { type: 6, id: 'untrusted-source-child' },
+    }),
+    source: h.otherWindow,
+  });
+  assert.equal(untrustedSource.stopped, false, 'untrusted iframe sources cannot navigate');
+  assert.equal(h.location.href, `${PAGE_ORIGIN}/toy/GameHub/index.html`, 'untrusted iframe sources cannot change the URL');
 }
 
 function testToyNavigateDiagnosticsAreSanitizedAndCorrelated() {
@@ -775,6 +881,7 @@ testVideoNavigationAndTrustBoundaries();
 testToySquareOpenShimRoutingAndAllowlist();
 testAppBridgeV2TopLevelCallbackAndToyScheme();
 testJsbVideoNavigationAndTrustBoundaries();
+testGameHubToyNavigateRoutesSlugSafely();
 testToyNavigateDiagnosticsAreSanitizedAndCorrelated();
 testAuthorRelationGatingAndForwarding();
 testAuthorPromptCanReopenAfterDismissal();
