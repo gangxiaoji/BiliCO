@@ -636,7 +636,7 @@ fun BiliCoRoot(
                                     nav = nav,
                                     container = container,
                                     screenConfig = screenConfig,
-                                    frozen = if (freezePlaybackOnIosExit) frozenPortrait else null,
+                                    frozen = if (freezeCoveredForPlayback) frozenPortrait else null,
                                     launchWebQrScanner = launchWebQrScanner,
                                     pendingWebQrScan = pendingWebQrScan,
                                     pendingWebQrScanId = pendingWebQrScanId,

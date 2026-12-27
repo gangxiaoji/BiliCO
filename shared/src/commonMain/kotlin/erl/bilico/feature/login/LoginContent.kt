@@ -100,7 +100,7 @@ fun LoginContent(
                     )
                 }
             }
-        )
+        }
 
         if (onScanWebQr != null) {
             Spacer(Modifier.height(10.dp))

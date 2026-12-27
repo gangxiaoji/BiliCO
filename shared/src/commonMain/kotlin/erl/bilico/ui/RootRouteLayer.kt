@@ -369,7 +369,7 @@ internal fun RouteLayer(
                         launchWebQrScanner = launchWebQrScanner.takeIf { isTop },
                         pendingWebQrScan = pendingWebQrScan.takeIf { isTop },
                         pendingWebQrScanId = pendingWebQrScanId,
-                        onPendingWebQrScanHandled = if (isTop) onPendingWebQrScanHandled else {},
+                        onPendingWebQrScanHandled = if (isTop) onPendingWebQrScanHandled else ({}),
                     )
                 }
             }
