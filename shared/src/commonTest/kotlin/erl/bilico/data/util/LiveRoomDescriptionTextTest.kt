@@ -17,7 +17,7 @@ class LiveRoomDescriptionTextTest {
     @Test
     fun removesDoubleEscapedMarkupAndCollapsesWhitespace() {
         assertEquals(
-            "欢迎来到直播间",
+            "欢迎 来到 直播间",
             Formatters.htmlToPlainText("&amp;lt;p&amp;gt;欢迎  来到\n直播间&amp;lt;/p&amp;gt;"),
         )
     }
