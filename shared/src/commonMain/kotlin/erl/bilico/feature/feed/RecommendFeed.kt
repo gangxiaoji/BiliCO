@@ -1,6 +1,5 @@
 package erl.bilico.feature.feed
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import erl.bilico.platform.LocalScreenConfig
 import erl.bilico.platform.LocalPlatformContext
 import erl.bilico.platform.WideScreenMinWidthDp
@@ -82,11 +80,10 @@ import kotlinx.coroutines.launch
 
 /** 刷新拼接线的固定 key，重排时不会和视频卡片抢位置。 */
 private const val RefreshDividerKey = "feed-refresh-divider"
-
-/** 刷新换批时旧列表淡出、新列表淡入的时长。 */
-private const val SwapFadeOutMillis = 50
-private const val SwapFadeInMillis = 100
-
+/** 刷新时新卡片逐项淡入，给用户时间感知列表正在更新。 */
+private const val FreshItemStaggerMillis = 45
+private const val FreshFadeInMillis = 220
+private const val MaxFreshItemStaggerMillis = 450
 /** 列表当前真正画出来的那一批；刷新结果要等淡出完才换进来。 */
 private data class ShownFeed(
     val items: List<FeedVideo>,
@@ -173,17 +170,14 @@ internal fun RecommendFeed(
         }
     }
 
-    // 刷新结果不直接换上：旧列表原地淡出，看不见时换成新批次并回到第一条，再淡入。
-    // 这样不会先在顶上冒出拼接占位、再从中间闪回顶部。
+    // 通过稳定 bvid key 追加新内容：非顶部刷新时保留可见卡片锚点，顶部刷新才展示新列表开头。
     var shown by remember {
         mutableStateOf(ShownFeed(state.items, state.refreshInsertedCount, state.refreshSerial))
     }
-    val listAlpha = remember { Animatable(1f) }
     LaunchedEffect(state.items, state.refreshSerial) {
         val next = ShownFeed(state.items, state.refreshInsertedCount, state.refreshSerial)
         if (next.serial == shown.serial || shown.items.isEmpty()) {
             shown = next
-            listAlpha.snapTo(1f)
             return@LaunchedEffect
         }
         val loader = SingletonImageLoader.get(coilContext)
@@ -195,10 +189,11 @@ internal fun RecommendFeed(
                     .build(),
             )
         }
-        listAlpha.animateTo(0f, tween(SwapFadeOutMillis))
+        val wasAtTop = next.inserted > 0 &&
+            listState.firstVisibleItemIndex == 0 &&
+            listState.firstVisibleItemScrollOffset == 0
         shown = next
-        listState.scrollToItem(0)
-        listAlpha.animateTo(1f, tween(SwapFadeInMillis))
+        if (wasAtTop) listState.scrollToItem(0)
     }
 
     // 只有自己是当前页时才报折叠量：翻走时收起来，翻回来按列表实际位置重新报一次。
@@ -277,8 +272,7 @@ internal fun RecommendFeed(
             columns = GridCells.Fixed(columns),
             modifier = Modifier
                 .fillMaxSize()
-                .scrollEndHaptic()
-                .graphicsLayer { alpha = listAlpha.value },
+                .scrollEndHaptic(),
             contentPadding = PaddingValues(
                 start = 12.dp + safePadding.calculateLeftPadding(layoutDirection),
                 top = topInset,
@@ -342,7 +336,11 @@ internal fun RecommendFeed(
                     Modifier
                         .pinchReflowItemScale(index, itemKey = video.bvid)
                         .animateItem(
-                            fadeInSpec = null,
+                            fadeInSpec = tween(
+                                durationMillis = FreshFadeInMillis,
+                                delayMillis = (index * FreshItemStaggerMillis)
+                                    .coerceAtMost(MaxFreshItemStaggerMillis),
+                            ),
                             fadeOutSpec = null,
                             placementSpec = placementSpec,
                         ),
