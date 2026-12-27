@@ -279,10 +279,7 @@ internal fun LiveRoomInfo(detail: LiveRoomDetail, modifier: Modifier = Modifier)
         }
 
         val cleanDescription = remember(detail.description) {
-            detail.description
-                .replace(Regex("<[^>]+>"), " ")
-                .replace("&nbsp;", " ")
-                .trim()
+            Formatters.htmlToPlainText(detail.description)
         }
         if (cleanDescription.isNotBlank()) {
             Spacer(Modifier.height(8.dp))

@@ -223,6 +223,10 @@ data class LiveDanmakuMessage(
     val medalName: String = "",
     val medalLevel: Int = 0,
     val emotes: Map<String, EmoteImage> = emptyMap(),
+    val medalColor: Int? = null,
+    val guardLevel: Int = 0,
+    val officialTitle: String = "",
+    val isAdmin: Boolean = false,
 )
 
 @Serializable
@@ -249,4 +253,3 @@ data class LiveSuperChatResponse(
     val message: String = "",
     val data: JsonObject? = null,
 )
-
