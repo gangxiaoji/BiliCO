@@ -27,7 +27,7 @@ data class FeedUiState(
     val error: String? = null,
     /** 最近一次刷新插到列表最前面的新内容条数；0 表示这次没有拼接出新的边界。 */
     val refreshInsertedCount: Int = 0,
-    /** 每完成一次刷新加一；列表据此把位置拉回新内容顶部。 */
+    /** 每完成一次刷新加一；列表据此识别新的插入批次并保留当前滚动锚点。 */
     val refreshSerial: Int = 0,
 )
 
