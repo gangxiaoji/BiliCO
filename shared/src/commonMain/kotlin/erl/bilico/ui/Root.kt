@@ -247,6 +247,10 @@ fun BiliCoRoot(
     pendingExternalLink: ExternalLink? = null,
     pendingExternalLinkId: Long = 0L,
     onPendingExternalLinkHandled: () -> Unit = {},
+    launchWebQrScanner: (() -> Unit)? = null,
+    pendingWebQrScan: String? = null,
+    pendingWebQrScanId: Long = 0L,
+    onPendingWebQrScanHandled: () -> Unit = {},
 ) {
     setSingletonImageLoaderFactory { platformContext ->
         ImageLoader.Builder(platformContext)
@@ -632,7 +636,11 @@ fun BiliCoRoot(
                                     nav = nav,
                                     container = container,
                                     screenConfig = screenConfig,
-                                    frozen = if (freezeCoveredForPlayback) frozenPortrait else null,
+                                    frozen = if (freezePlaybackOnIosExit) frozenPortrait else null,
+                                    launchWebQrScanner = launchWebQrScanner,
+                                    pendingWebQrScan = pendingWebQrScan,
+                                    pendingWebQrScanId = pendingWebQrScanId,
+                                    onPendingWebQrScanHandled = onPendingWebQrScanHandled,
                                 )
                             }
                         }

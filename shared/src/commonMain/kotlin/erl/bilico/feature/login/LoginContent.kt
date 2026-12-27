@@ -30,6 +30,7 @@ fun LoginContent(
     onRefresh: () -> Unit,
     onWebLogin: () -> Unit = {},
     appOnly: Boolean = false,
+    onScanWebQr: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
@@ -99,6 +100,20 @@ fun LoginContent(
                     )
                 }
             }
+        )
+
+        if (onScanWebQr != null) {
+            Spacer(Modifier.height(10.dp))
+            TextButton(
+                text = "扫描 B 站网页登录授权二维码",
+                onClick = onScanWebQr,
+            )
+            Text(
+                text = "仅用于 B 站网页端授权，不支持其他应用的扫码登录；不会更改 BiliCO 当前登录态。",
+                style = COUITheme.textStyles.footnote2,
+                color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
+            )
         }
 
         Spacer(Modifier.height(20.dp))

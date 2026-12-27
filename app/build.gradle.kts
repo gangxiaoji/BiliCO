@@ -24,8 +24,8 @@ android {
         applicationId = "erl.bilico.gangxiaoji"
         minSdk = 26
         targetSdk = 37
-        versionCode = 201
-        versionName = "0.5.48-pre"
+        versionCode = 202
+        versionName = "0.5.49-pre"
     }
 
     signingConfigs {
@@ -93,4 +93,9 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     implementation(libs.media3.session)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.mlkit.barcode.scanning)
 }

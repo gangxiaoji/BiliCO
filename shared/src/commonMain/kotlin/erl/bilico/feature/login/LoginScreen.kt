@@ -21,6 +21,10 @@ fun LoginScreen(
     container: AppContainer,
     nav: NavState,
     appOnly: Boolean = false,
+    onScanWebQr: (() -> Unit)? = null,
+    pendingWebQrScan: String? = null,
+    pendingWebQrScanId: Long = 0L,
+    onPendingWebQrScanHandled: () -> Unit = {},
 ) {
     val account by container.session.account.collectAsStateWithLifecycle()
     val appLoginAvailable by container.session.appLoginAvailable.collectAsStateWithLifecycle()
@@ -28,10 +32,26 @@ fun LoginScreen(
         LoginViewModel(container.session)
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val scanWebQr = onScanWebQr?.takeIf { !appOnly && account != null && container.session.isLoggedIn() }
     val entryMid = remember { account?.mid }
 
     DisposableEffect(viewModel) {
         onDispose { viewModel.stop() }
+    }
+    if (scanWebQr != null || pendingWebQrScan != null) {
+        val webQrViewModel: WebQrAuthorizationViewModel = viewModel {
+            WebQrAuthorizationViewModel(container.session, container.client.webQrAuthApi)
+        }
+        val webQrState by webQrViewModel.state.collectAsStateWithLifecycle()
+        DisposableEffect(webQrViewModel) {
+            onDispose { webQrViewModel.stop() }
+        }
+        LaunchedEffect(pendingWebQrScanId, pendingWebQrScan) {
+            val scannedValue = pendingWebQrScan ?: return@LaunchedEffect
+            webQrViewModel.acceptScannedValue(scannedValue)
+            onPendingWebQrScanHandled()
+        }
+        WebQrAuthorizationDialog(state = webQrState, viewModel = webQrViewModel)
     }
     LaunchedEffect(account) {
         val current = account ?: return@LaunchedEffect
@@ -51,6 +71,7 @@ fun LoginScreen(
                 onRefresh = viewModel::refreshQr,
                 onWebLogin = { nav.push(Route.WebLogin) },
                 appOnly = appOnly,
+                onScanWebQr = scanWebQr,
             )
         }
     }

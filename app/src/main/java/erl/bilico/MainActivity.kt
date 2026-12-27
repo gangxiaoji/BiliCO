@@ -43,6 +43,18 @@ class MainActivity : ComponentActivity() {
     private var inPipMode by mutableStateOf(false)
     private var pendingExternalLink by mutableStateOf<ExternalLink?>(null)
     private var pendingExternalLinkId by mutableStateOf(0L)
+    private var pendingWebQrScan by mutableStateOf<String?>(null)
+    private var pendingWebQrScanId by mutableStateOf(0L)
+
+    private val webQrScannerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val scannedText = result.data?.getStringExtra(WebQrScannerActivity.EXTRA_SCANNED_QR_TEXT)
+        if (result.resultCode == RESULT_OK && !scannedText.isNullOrBlank()) {
+            pendingWebQrScan = scannedText
+            pendingWebQrScanId += 1L
+        }
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -146,12 +158,24 @@ class MainActivity : ComponentActivity() {
                     ScrollToTopHost {
                         val activeLink = pendingExternalLink
                         val activeLinkId = pendingExternalLinkId
+                        val activeQrScanValue = pendingWebQrScan
+                        val activeQrScanId = pendingWebQrScanId
                         BiliCoRoot(
                             container = container,
                             pendingExternalLink = activeLink,
                             pendingExternalLinkId = activeLinkId,
                             onPendingExternalLinkHandled = {
                                 if (pendingExternalLinkId == activeLinkId) pendingExternalLink = null
+                            },
+                            launchWebQrScanner = {
+                                webQrScannerLauncher.launch(Intent(this, WebQrScannerActivity::class.java))
+                            },
+                            pendingWebQrScan = activeQrScanValue,
+                            pendingWebQrScanId = activeQrScanId,
+                            onPendingWebQrScanHandled = {
+                                if (pendingWebQrScanId == activeQrScanId && pendingWebQrScan == activeQrScanValue) {
+                                    pendingWebQrScan = null
+                                }
                             },
                         )
                     }
