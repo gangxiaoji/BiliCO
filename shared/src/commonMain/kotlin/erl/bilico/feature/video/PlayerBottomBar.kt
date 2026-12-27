@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -35,6 +36,68 @@ import io.github.suqi8.coui.kmp.icon.extended.Pause
 import io.github.suqi8.coui.kmp.icon.extended.Play
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
 import io.github.suqi8.coui.kmp.theme.COUITheme
+
+@Composable
+internal fun BoxScope.StickyPlaybackProgress(
+    positionMs: Long,
+    durationMs: Long,
+    bufferedMs: Long,
+) {
+    if (durationMs <= 0L) return
+
+    val currentPosition = positionMs.coerceIn(0L, durationMs)
+    val bufferedPosition = bufferedMs.coerceIn(currentPosition, durationMs)
+    val progressFraction = currentPosition.toFloat() / durationMs.toFloat()
+    val bufferedFraction = bufferedPosition.toFloat() / durationMs.toFloat()
+
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .height(22.dp)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000)))),
+    ) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = Formatters.formatDuration(currentPosition / 1_000L),
+                style = COUITheme.textStyles.footnote2,
+                color = Color.White.copy(alpha = 0.92f),
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = Formatters.formatDuration(durationMs / 1_000L),
+                style = COUITheme.textStyles.footnote2,
+                color = Color.White.copy(alpha = 0.72f),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(Color.White.copy(alpha = 0.3f)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(bufferedFraction)
+                    .fillMaxHeight()
+                    .background(Color.White.copy(alpha = 0.55f)),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progressFraction)
+                    .fillMaxHeight()
+                    .background(COUITheme.colorScheme.primary),
+            )
+        }
+    }
+}
 
 /** 播放器底部控件栏（章节条、进度条、播放/时间、全屏弹幕输入框与右侧功能按钮）。 */
 @Composable

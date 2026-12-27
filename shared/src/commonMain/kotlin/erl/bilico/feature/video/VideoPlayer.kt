@@ -621,6 +621,14 @@ internal fun VideoPlayer(
             )
         }
 
+        if (!showChrome && !inPipMode && !liveMode && !minimized && durationMs > 0L) {
+            StickyPlaybackProgress(
+                positionMs = positionMsProvider?.invoke() ?: positionMs,
+                durationMs = durationMs,
+                bufferedMs = bufferedMsProvider?.invoke() ?: bufferedMs,
+            )
+        }
+
         if (fullscreen) {
             PlayerStagePopupMenus(
                 activeMenu = activeMenu, lastBottomMenu = lastBottomMenu,
