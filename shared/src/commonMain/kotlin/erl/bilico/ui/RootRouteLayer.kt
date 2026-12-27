@@ -65,6 +65,7 @@ import erl.bilico.feature.following.FollowingScreen
 import erl.bilico.feature.history.HistoryScreen
 import erl.bilico.feature.live.LiveRoomScreen
 import erl.bilico.feature.login.LoginScreen
+import erl.bilico.feature.login.WebQrAuthorizationScreen
 import erl.bilico.feature.login.WebLoginScreen
 import erl.bilico.feature.me.WebProfileEditScreen
 import erl.bilico.feature.message.MessageScreen
@@ -490,10 +491,11 @@ private fun RouteContent(
         is Route.Pgc -> PgcScreen(container, nav, route.seasonId, route.epId, route.startSec * 1000, route.offline)
         Route.Messages -> MessageScreen(container, nav)
         Route.BangumiFollow -> BangumiFollowScreen(container, nav)
-        Route.Login -> LoginScreen(
+        Route.Login -> LoginScreen(container, nav)
+        Route.WebQrAuthorization -> WebQrAuthorizationScreen(
             container = container,
             nav = nav,
-            onScanWebQr = launchWebQrScanner,
+            launchWebQrScanner = launchWebQrScanner,
             pendingWebQrScan = pendingWebQrScan,
             pendingWebQrScanId = pendingWebQrScanId,
             onPendingWebQrScanHandled = onPendingWebQrScanHandled,
