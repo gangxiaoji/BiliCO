@@ -60,7 +60,7 @@ fun WebQrAuthorizationScreen(
 
     WebQrAuthorizationDialog(state = state, viewModel = viewModel)
 
-    SecondaryPage(title = "网页登录授权", onBack = nav::pop) {
+    SecondaryPage(title = "扫一扫", onBack = nav::pop) {
         item(key = "web-qr-authorization-instructions") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -76,7 +76,7 @@ fun WebQrAuthorizationScreen(
                         style = COUITheme.textStyles.title3,
                     )
                     Text(
-                        text = "进入本页会打开相机；对准其他网页上显示的 B 站网页登录授权二维码。",
+                        text = "进入后会打开相机；也可以在扫码界面选择相册中的二维码图片。仅支持 B 站网页登录二维码。",
                         style = COUITheme.textStyles.body1,
                         color = COUITheme.colorScheme.onSurface,
                     )

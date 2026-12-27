@@ -193,17 +193,31 @@ internal fun LiveSuperChatCard(
                 }
                 Text(
                     text = "￥${sc.price}",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
                     color = bottomColor,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            if (remainingSec > 0L) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "${remainingSec}s",
-                    fontSize = 11.sp,
-                    color = Color(0xFF666666),
+                    text = "SC",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(bottomColor)
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
                 )
+                if (remainingSec > 0L) {
+                    Text(
+                        text = "${remainingSec}s",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = bottomColor,
+                    )
+                }
             }
         }
         if (sc.message.isNotBlank()) {

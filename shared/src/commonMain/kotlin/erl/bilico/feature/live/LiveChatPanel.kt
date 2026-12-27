@@ -149,22 +149,6 @@ internal fun LiveDanmakuPanel(
     }
 
     Column(modifier) {
-        LiveDanmakuHeaderBar(
-            state = state,
-            error = error,
-            danmakuEnabled = danmakuEnabled,
-            onToggleDanmaku = onToggleDanmaku,
-            onOpenDanmakuSettings = onOpenDanmakuSettings,
-            composing = composing,
-            onComposingChange = { composing = it },
-            draft = draft,
-            onDraftChange = onDraftChange,
-            onSend = {
-                onSendDanmaku()
-                composing = false
-            },
-        )
-
         if (activeSuperChats.isNotEmpty()) {
             SuperChatStrip(
                 items = activeSuperChats,
@@ -294,6 +278,22 @@ internal fun LiveDanmakuPanel(
                 )
             }
         }
+
+        LiveDanmakuHeaderBar(
+            state = state,
+            error = error,
+            danmakuEnabled = danmakuEnabled,
+            onToggleDanmaku = onToggleDanmaku,
+            onOpenDanmakuSettings = onOpenDanmakuSettings,
+            composing = composing,
+            onComposingChange = { composing = it },
+            draft = draft,
+            onDraftChange = onDraftChange,
+            onSend = {
+                onSendDanmaku()
+                composing = false
+            },
+        )
     }
 }
 
@@ -420,28 +420,51 @@ private fun DanmakuRow(
             .fillMaxWidth()
             .clip(SquircleShape(8.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 5.dp, vertical = 3.dp),
     ) {
+        val medalColor = message.medalColor?.let { Color(it) }
+        val guardLabel = when (message.guardLevel) {
+            1 -> "总督"
+            2 -> "提督"
+            3 -> "舰长"
+            else -> ""
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (message.medalName.isNotBlank()) {
                 Text(
                     text = "${message.medalName} ${message.medalLevel}",
                     modifier = Modifier
                         .clip(SquircleShape(4.dp))
-                        .background(COUITheme.colorScheme.surfaceContainerHigh)
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                        .background((medalColor ?: COUITheme.colorScheme.surfaceContainerHigh).copy(alpha = 0.18f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
                     fontSize = 10.sp,
-                    color = COUITheme.colorScheme.onSurfaceSecondary,
+                    color = medalColor ?: COUITheme.colorScheme.onSurfaceSecondary,
                     maxLines = 1,
                 )
                 Spacer(Modifier.width(5.dp))
             }
             Text(
                 text = message.name,
+                modifier = Modifier.weight(1f, fill = false),
                 fontSize = 12.sp,
-                color = COUITheme.colorScheme.onSurfaceSecondary,
+                fontWeight = if (message.guardLevel > 0 || message.isAdmin) FontWeight.Medium else FontWeight.Normal,
+                color = if (message.guardLevel > 0) medalColor ?: COUITheme.colorScheme.primary
+                    else COUITheme.colorScheme.onSurfaceSecondary,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+            if (message.isAdmin) {
+                Spacer(Modifier.width(4.dp))
+                LiveIdentityBadge("房管", Color(0xFFE08A28))
+            }
+            if (guardLabel.isNotBlank()) {
+                Spacer(Modifier.width(4.dp))
+                LiveIdentityBadge(guardLabel, medalColor ?: COUITheme.colorScheme.primary)
+            }
+            if (message.officialTitle.isNotBlank()) {
+                Spacer(Modifier.width(4.dp))
+                LiveIdentityBadge(message.officialTitle, COUITheme.colorScheme.primary)
+            }
         }
         val standaloneSticker = message.emotes[message.text]?.takeIf {
             message.emotes.size == 1 && it.large && !message.text.startsWith("[")
@@ -472,4 +495,20 @@ private fun DanmakuRow(
             )
         }
     }
+}
+
+@Composable
+private fun LiveIdentityBadge(label: String, tint: Color) {
+    Text(
+        text = label,
+        modifier = Modifier
+            .clip(SquircleShape(4.dp))
+            .background(tint.copy(alpha = 0.13f))
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        fontSize = 9.sp,
+        lineHeight = 11.sp,
+        color = tint,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }

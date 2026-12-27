@@ -116,6 +116,8 @@ object Formatters {
     }
 
     private val ENTITY = Regex("&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);")
+    private val HTML_TAG = Regex("<[^>]*>")
+    private val HTML_WHITESPACE = Regex("\\s+")
 
     private val NAMED_ENTITIES = mapOf(
         "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'",
@@ -146,6 +148,12 @@ object Formatters {
         }
         return text
     }
+
+    /** 将可能转义过的简介片段转换为一行纯文本，避免把 HTML 标签直接显示给用户。 */
+    fun htmlToPlainText(raw: String): String = decodeHtmlEntities(raw)
+        .replace(HTML_TAG, " ")
+        .replace(HTML_WHITESPACE, " ")
+        .trim()
 
     /** 观看时间：今天 / 昨天 / 月-日（跨年补年份）。 */
     fun formatViewDate(timestampSeconds: Long): String {

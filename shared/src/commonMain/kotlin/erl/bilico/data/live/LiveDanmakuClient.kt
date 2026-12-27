@@ -32,6 +32,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -245,9 +247,20 @@ class LiveDanmakuClient(
         val name = sender?.getOrNull(1)?.jsonPrimitive?.contentOrNull.orEmpty()
         val mid = sender?.getOrNull(0)?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
         val medal = info.getOrNull(3)?.arrayOrNull()
-        val medalName = medal?.getOrNull(1)?.jsonPrimitive?.contentOrNull.orEmpty()
-        val medalLevel = medal?.getOrNull(0)?.jsonPrimitive?.intOrNull ?: 0
-        val emotes = parseLiveEmotes(info.getOrNull(0)?.arrayOrNull(), trimmed)
+        val metadata = info.getOrNull(0)?.arrayOrNull()
+        val slot15 = metadata?.getOrNull(15) as? JsonObject
+        val extraObj = slot15?.get("extra")?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+            ?.let { raw -> runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() }
+        val user = (slot15?.get("user") as? JsonObject) ?: (extraObj?.get("user") as? JsonObject)
+        val identity = parseLiveDanmakuIdentity(sender, medal, user)
+        val userMedal = user?.fieldObject("medal")
+        val medalName = medal?.getOrNull(1).primitiveText().orEmpty()
+            .ifBlank { userMedal.fieldString("name").orEmpty() }
+        val medalLevel = medal?.getOrNull(0).primitiveInt()
+            ?: userMedal.fieldInt("level")
+            ?: 0
+        val emotes = parseLiveEmotes(metadata, trimmed, slot15, extraObj)
         return LiveDanmakuMessage(
             name = name.ifBlank { "匿名" },
             text = trimmed,
@@ -255,10 +268,19 @@ class LiveDanmakuClient(
             medalName = medalName,
             medalLevel = medalLevel,
             emotes = emotes,
+            medalColor = identity.medalColor,
+            guardLevel = identity.guardLevel,
+            officialTitle = identity.officialTitle,
+            isAdmin = identity.isAdmin,
         )
     }
 
-    private fun parseLiveEmotes(meta: JsonArray?, text: String): Map<String, EmoteImage> {
+    private fun parseLiveEmotes(
+        meta: JsonArray?,
+        text: String,
+        slot15: JsonObject?,
+        extraObj: JsonObject?,
+    ): Map<String, EmoteImage> {
         if (meta == null) return emptyMap()
         val result = LinkedHashMap<String, EmoteImage>()
         // info[0][13]：整条弹幕本身就是大表情包时带 url。
@@ -270,10 +292,6 @@ class LiveDanmakuClient(
             result[text] = EmoteImage(url = stickerUrl, large = true)
         }
         // info[0][15].extra：JSON 字符串里带 "emots": { "[热]": { "url": "..." } }。
-        val slot15 = meta.getOrNull(15) as? JsonObject
-        val extraObj = slot15?.get("extra")?.jsonPrimitive?.contentOrNull
-            ?.takeIf { it.isNotBlank() }
-            ?.let { raw -> runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() }
         val emotsObj = (extraObj?.get("emots") as? JsonObject) ?: (slot15?.get("emots") as? JsonObject)
         emotsObj?.forEach { (token, value) ->
             val url = (value as? JsonObject)
@@ -288,7 +306,67 @@ class LiveDanmakuClient(
         return result
     }
 
+    private fun parseLiveDanmakuIdentity(
+        sender: JsonArray?,
+        medal: JsonArray?,
+        user: JsonObject?,
+    ): LiveDanmakuIdentity {
+        val userMedal = user.fieldObject("medal")
+        val guard = user.fieldObject("guard")
+        val officialTitle = user
+            .fieldObject("base")
+            .fieldObject("official_info")
+            .fieldString("title")
+            .orEmpty()
+            .trim()
+        val color = userMedal.fieldString("v2_medal_color_start")
+            ?.let(::parseLiveMedalColor)
+            ?: userMedal.fieldString("color_start")?.let(::parseLiveMedalColor)
+            ?: medal?.getOrNull(4)?.primitiveText()?.let(::parseLiveMedalColor)
+        val guardLevel = user.fieldInt("guard_level")
+            ?: guard.fieldInt("level")
+            ?: guard.primitiveInt()
+            ?: userMedal.fieldInt("guard_level")
+            ?: medal?.getOrNull(10)?.primitiveInt()
+            ?: 0
+        val admin = user?.get("admin")?.let(::primitiveBooleanOrInt)
+            ?: user.fieldObject("base").fieldInt("is_admin")?.let { it > 0 }
+            ?: sender?.getOrNull(2)?.primitiveInt()?.let { it > 0 }
+            ?: false
+        return LiveDanmakuIdentity(
+            medalColor = color,
+            guardLevel = guardLevel.coerceIn(0, 3),
+            officialTitle = officialTitle.take(28),
+            isAdmin = admin,
+        )
+    }
+
     private fun JsonElement?.arrayOrNull(): JsonArray? = this as? JsonArray
+
+    private fun JsonObject?.fieldObject(key: String): JsonObject? = this?.get(key) as? JsonObject
+
+    private fun JsonObject?.fieldString(key: String): String? = this?.get(key).primitiveText()
+
+    private fun JsonObject?.fieldInt(key: String): Int? = this?.get(key).primitiveInt()
+
+    private fun JsonElement?.primitiveText(): String? = (this as? JsonPrimitive)?.contentOrNull
+
+    private fun JsonElement?.primitiveInt(): Int? = (this as? JsonPrimitive)?.let { primitive ->
+        primitive.intOrNull ?: primitive.contentOrNull?.toIntOrNull()
+    }
+
+    private fun primitiveBooleanOrInt(element: JsonElement): Boolean? = (element as? JsonPrimitive)?.let { primitive ->
+        primitive.booleanOrNull ?: primitive.intOrNull?.let { it > 0 }
+    }
+
+    private fun parseLiveMedalColor(raw: String): Int? {
+        val clean = raw.trim().removePrefix("#")
+        val value = clean.toLongOrNull(if (raw.trim().startsWith("#")) 16 else 10)
+            ?: clean.toLongOrNull(16)
+            ?: return null
+        if (value < 0L || value > 0xFFFFFFL) return null
+        return (0xFF000000L or value).toInt()
+    }
 
     private companion object {
         const val TAG = "BiliLiveDanmaku"
@@ -298,3 +376,10 @@ class LiveDanmakuClient(
         val json = Json { ignoreUnknownKeys = true }
     }
 }
+
+private data class LiveDanmakuIdentity(
+    val medalColor: Int?,
+    val guardLevel: Int,
+    val officialTitle: String,
+    val isAdmin: Boolean,
+)

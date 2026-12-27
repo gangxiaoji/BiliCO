@@ -231,7 +231,7 @@ fun MeScreen(
                     weight = CardDefaults.GroupWeight,
                 ) {
                     EntryRow(
-                        title = "网页登录授权",
+                        title = "扫一扫",
                         icon = MeWebQrAuthorizationIcon,
                         palette = MeIconPalette.Blue,
                         position = CardListPosition.None,
