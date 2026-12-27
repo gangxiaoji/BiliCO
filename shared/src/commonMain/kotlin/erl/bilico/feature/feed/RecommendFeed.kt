@@ -1,5 +1,6 @@
 package erl.bilico.feature.feed
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import erl.bilico.platform.LocalScreenConfig
 import erl.bilico.platform.LocalPlatformContext
 import erl.bilico.platform.WideScreenMinWidthDp
@@ -76,15 +79,15 @@ import io.github.suqi8.coui.kmp.basic.rememberFullPagePullToRefreshState
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import io.github.suqi8.coui.kmp.utils.scrollEndHaptic
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** 刷新拼接线的固定 key，重排时不会和视频卡片抢位置。 */
 private const val RefreshDividerKey = "feed-refresh-divider"
-/** 刷新时新卡片逐项淡入，给用户时间感知列表正在更新。 */
-private const val FreshItemStaggerMillis = 45
-private const val FreshFadeInMillis = 220
-private const val MaxFreshItemStaggerMillis = 450
-/** 列表当前真正画出来的那一批；刷新结果要等淡出完才换进来。 */
+/** 刷新时新卡片逐项上移淡入，且每张卡片只播放一次。 */
+private const val FreshItemStaggerMillis = 55L
+private const val FreshFadeInMillis = 320
+/** 列表当前真正画出来的那一批。 */
 private data class ShownFeed(
     val items: List<FeedVideo>,
     val inserted: Int,
@@ -170,14 +173,21 @@ internal fun RecommendFeed(
         }
     }
 
-    // 通过稳定 bvid key 追加新内容：非顶部刷新时保留可见卡片锚点，顶部刷新才展示新列表开头。
+    // 重建页面时把当前列表视为已展示，避免旧一批 fresh 项目再次播放入场动画。
     var shown by remember {
-        mutableStateOf(ShownFeed(state.items, state.refreshInsertedCount, state.refreshSerial))
+        mutableStateOf(ShownFeed(state.items, inserted = 0, serial = state.refreshSerial))
     }
+    val animatedFreshIds = remember(shown.serial) { mutableStateMapOf<String, Boolean>() }
     LaunchedEffect(state.items, state.refreshSerial) {
         val next = ShownFeed(state.items, state.refreshInsertedCount, state.refreshSerial)
-        if (next.serial == shown.serial || shown.items.isEmpty()) {
-            shown = next
+        if (next.serial == shown.serial) {
+            // 头像、封面比例等后续补全不会重新判定这批卡片是新内容。
+            shown = next.copy(inserted = shown.inserted)
+            return@LaunchedEffect
+        }
+        if (shown.items.isEmpty()) {
+            // 首次加载不是刷新，不为整页初始内容播放 stagger 动画。
+            shown = next.copy(inserted = 0)
             return@LaunchedEffect
         }
         val loader = SingletonImageLoader.get(coilContext)
@@ -331,16 +341,27 @@ internal fun RecommendFeed(
                 key = { _, video -> video.bvid },
                 contentType = { _, _ -> "feed-card" },
             ) { index, video ->
+                val alreadyAnimated = animatedFreshIds[video.bvid] == true
+                val entryProgress = remember(video.bvid, shown.serial) {
+                    Animatable(if (alreadyAnimated) 1f else 0f)
+                }
+                LaunchedEffect(video.bvid, shown.serial) {
+                    if (alreadyAnimated) return@LaunchedEffect
+                    // 先记为已启动；项目离开/重新进入 LazyGrid 组合时不会重复播放。
+                    animatedFreshIds[video.bvid] = true
+                    delay(index * FreshItemStaggerMillis)
+                    entryProgress.animateTo(1f, tween(FreshFadeInMillis))
+                }
                 card(
                     video,
                     Modifier
+                        .graphicsLayer {
+                            alpha = entryProgress.value
+                            translationY = (1f - entryProgress.value) * 24.dp.toPx()
+                        }
                         .pinchReflowItemScale(index, itemKey = video.bvid)
                         .animateItem(
-                            fadeInSpec = tween(
-                                durationMillis = FreshFadeInMillis,
-                                delayMillis = (index * FreshItemStaggerMillis)
-                                    .coerceAtMost(MaxFreshItemStaggerMillis),
-                            ),
+                            fadeInSpec = null,
                             fadeOutSpec = null,
                             placementSpec = placementSpec,
                         ),

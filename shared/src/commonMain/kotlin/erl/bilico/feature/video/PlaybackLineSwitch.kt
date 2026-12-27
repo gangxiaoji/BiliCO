@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import erl.bilico.platform.uptimeMillis
 import erl.bilico.player.BiliPlayer
 import erl.bilico.player.PlayerStates
@@ -54,10 +59,10 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.delay
 
 /**
- * 播放健康度采样：播放位置连续不走、或 30 秒内反复缓冲够多次，就判定这条线路不流畅。
+ * 播放健康度采样：前台连续缓冲或播放位置持续不走达到 6 秒，才判定线路不流畅。
  *
  * 只认「用户本来就在播」的情况：暂停、播完、还没真正起播都不计。
- * 起播阶段单独留了预热窗口，避免打开视频时的正常缓冲直接弹提示。
+ * 起播阶段单独留了预热窗口；后台暂停采样时只重建时间基线，不把后台间隔算作卡顿。
  */
 internal class PlaybackHealthSampler {
     private var lastTickAtMs = 0L
@@ -65,8 +70,6 @@ internal class PlaybackHealthSampler {
     private var warmupUntilMs = 0L
     private var started = false
     private var stallMs = 0L
-    private var episodeOpen = false
-    private val episodes = ArrayDeque<Long>()
     private var unhealthy = false
 
     fun reset(nowMs: Long) {
@@ -75,9 +78,12 @@ internal class PlaybackHealthSampler {
         warmupUntilMs = nowMs + WARMUP_MS
         started = false
         stallMs = 0L
-        episodeOpen = false
-        episodes.clear()
         unhealthy = false
+    }
+
+    /** 暂停计时但保留已累计的前台卡顿；恢复后的首个样本只建立新基线。 */
+    fun pause() {
+        lastTickAtMs = 0L
     }
 
     fun sample(
@@ -103,13 +109,11 @@ internal class PlaybackHealthSampler {
             playbackState == PlayerStates.STATE_IDLE
         ) {
             stallMs = 0L
-            episodeOpen = false
             return false
         }
         if (positionMs >= STARTED_POSITION_MS) started = true
         if (!started || nowMs < warmupUntilMs) {
             stallMs = 0L
-            episodeOpen = false
             return false
         }
 
@@ -118,20 +122,10 @@ internal class PlaybackHealthSampler {
         val stalled = buffering || advanced < (elapsed * STALL_RATIO).toLong()
         if (stalled) {
             stallMs += elapsed
-            if (!episodeOpen && stallMs >= EPISODE_MS) {
-                episodeOpen = true
-                episodes.addLast(nowMs)
-                while (episodes.isNotEmpty() && nowMs - episodes.first() > EPISODE_WINDOW_MS) {
-                    episodes.removeFirst()
-                }
-            }
         } else {
             stallMs = 0L
-            episodeOpen = false
         }
-        if (stallMs >= CONTINUOUS_STALL_MS || episodes.size >= MAX_EPISODES) {
-            unhealthy = true
-        }
+        if (stallMs >= CONTINUOUS_STALL_MS) unhealthy = true
         return unhealthy
     }
 
@@ -139,16 +133,13 @@ internal class PlaybackHealthSampler {
         const val WARMUP_MS = 2_500L
         const val STARTED_POSITION_MS = 800L
         const val STALL_RATIO = 0.2
-        const val EPISODE_MS = 2_000L
-        const val EPISODE_WINDOW_MS = 30_000L
         const val CONTINUOUS_STALL_MS = 6_000L
-        const val MAX_EPISODES = 3
     }
 }
 
 /**
- * 监视 [player] 是否不流畅。只有 [active] 且开关打开时才采样；
- * [resetKey] 变化（换视频、换分 P、切线路）会清空累计状态并重新计时。
+ * 监视 [player] 是否不流畅。只有 [active]、应用处于 resumed 状态且开关打开时才采样；
+ * 后台只暂停采样基线，不把后台间隔计入卡顿；[resetKey] 变化会清空累计状态并重新计时。
  */
 @Composable
 internal fun rememberPlaybackUnhealthy(
@@ -158,7 +149,26 @@ internal fun rememberPlaybackUnhealthy(
     resetKey: Any?,
 ): Boolean {
     var unhealthy by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var appResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    val currentAppResumed by rememberUpdatedState(appResumed)
     val sampler = remember(player) { PlaybackHealthSampler() }
+    DisposableEffect(lifecycleOwner, sampler) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> appResumed = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    appResumed = false
+                    sampler.pause()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(player, enabled, active, resetKey) {
         if (player == null) return@LaunchedEffect
         sampler.reset(uptimeMillis())
@@ -166,6 +176,10 @@ internal fun rememberPlaybackUnhealthy(
         if (!enabled || !active) return@LaunchedEffect
         while (true) {
             delay(SAMPLE_INTERVAL_MS)
+            if (!currentAppResumed) {
+                sampler.pause()
+                continue
+            }
             val poor = sampler.sample(
                 nowMs = uptimeMillis(),
                 positionMs = player.currentPosition,
@@ -173,7 +187,6 @@ internal fun rememberPlaybackUnhealthy(
                 playbackState = player.playbackState,
             )
             if (poor != unhealthy) unhealthy = poor
-            if (poor) break
         }
     }
     return unhealthy
