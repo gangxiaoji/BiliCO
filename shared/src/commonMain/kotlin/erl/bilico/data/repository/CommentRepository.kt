@@ -163,6 +163,51 @@ class CommentRepository(
         }.getOrNull()
     }
 
+    suspend fun subReplyById(
+        oid: Long,
+        rootId: Long,
+        replyId: Long,
+        type: Int = 1,
+        fallbackUpMid: Long = 0L,
+    ): Comment? = withContext(ioDispatcher) {
+        if (oid <= 0L || rootId <= 0L || replyId <= 0L) return@withContext null
+        runCatching {
+            buvid.ensure()
+            val dialogResp = runCatching {
+                api.dialogComments(
+                    mapOf(
+                        "oid" to oid.toString(),
+                        "type" to type.toString(),
+                        "root" to rootId.toString(),
+                        "dialog" to replyId.toString(),
+                        "size" to "20",
+                    ),
+                )
+            }.getOrNull()
+            if (dialogResp != null && dialogResp.code == 0) {
+                val upMid = dialogResp.data?.upper?.mid?.takeIf { it > 0L } ?: fallbackUpMid
+                val matched = dialogResp.data?.replies.orEmpty().firstOrNull { it.rpid == replyId }
+                if (matched != null) return@runCatching matched.toComment(upMid = upMid)
+            }
+            // 对话接口未命中时，按回复页做有限扫描（先查末页覆盖最新回复，再向后翻几页）。
+            val firstPage = replies(oid, rootId, page = 1, pageSize = 20, type = type, fallbackUpMid = fallbackUpMid).getOrNull()
+                ?: return@runCatching null
+            firstPage.replies.firstOrNull { it.id == replyId }?.let { return@runCatching it }
+            val totalPages = ((firstPage.total + 19) / 20).coerceAtLeast(1)
+            if (totalPages > 1) {
+                val tail = replies(oid, rootId, page = totalPages, pageSize = 20, type = type, fallbackUpMid = fallbackUpMid).getOrNull()
+                tail?.replies?.firstOrNull { it.id == replyId }?.let { return@runCatching it }
+            }
+            val maxForwardPage = minOf(totalPages - 1, 5)
+            for (page in 2..maxForwardPage) {
+                val next = replies(oid, rootId, page = page, pageSize = 20, type = type, fallbackUpMid = fallbackUpMid).getOrNull()
+                    ?: break
+                next.replies.firstOrNull { it.id == replyId }?.let { return@runCatching it }
+            }
+            null
+        }.getOrNull()
+    }
+
     suspend fun addComment(
         oid: Long,
         message: String,

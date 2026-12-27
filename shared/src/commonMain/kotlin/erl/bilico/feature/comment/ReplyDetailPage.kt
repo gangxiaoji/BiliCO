@@ -33,11 +33,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,6 +98,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
+private data class DisplayedReplyThread(
+    val root: Comment,
+    val targetReplyId: Long,
+    val targetReply: Comment?,
+)
+
 /** 评论详情底部展开覆盖层：带底部滑入/滑出动画，完整盖住下层简介、评论与发弹幕栏。 */
 @Composable
 internal fun ReplyDetailOverlay(
@@ -112,7 +120,7 @@ internal fun ReplyDetailOverlay(
     onOpenUser: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var displayedThread by remember { mutableStateOf<Pair<Comment, Long>?>(null) }
+    var displayedThread by remember { mutableStateOf<DisplayedReplyThread?>(null) }
     val activeRoot = controller.root
     var overlaySettled by remember { mutableStateOf(false) }
     var backDragging by remember { mutableStateOf(false) }
@@ -136,7 +144,7 @@ internal fun ReplyDetailOverlay(
     if (activeRoot != null) {
         val pool = latestItems.ifEmpty { controller.itemsSnapshot }
         val synced = pool.firstOrNull { it.id == activeRoot.id } ?: activeRoot
-        displayedThread = synced to controller.targetReplyId
+        displayedThread = DisplayedReplyThread(synced, controller.targetReplyId, controller.targetReply)
     }
 
     AnimatedVisibility(
@@ -152,13 +160,14 @@ internal fun ReplyDetailOverlay(
         ) + fadeOut(animationSpec = tween(durationMillis = 160)),
     ) {
         val thread = displayedThread ?: return@AnimatedVisibility
-        val root = thread.first
+        val root = thread.root
         CompositionLocalProvider(
             LocalTransitionFastGlass provides (platformReduceExitRouteBlur && (activeRoot == null || !overlaySettled)),
         ) {
             ReplyDetailPage(
                 container = container, oid = oid, comment = root, type = type, upMid = upMid,
-                initialTargetReplyId = thread.second, listState = listState, topInset = topInset,
+                initialTargetReplyId = thread.targetReplyId, initialTargetReply = thread.targetReply,
+                listState = listState, topInset = topInset,
                 bottomInset = bottomInset, backEnabled = backEnabled && activeRoot != null,
                 onBackDraggingChange = { backDragging = it },
                 onSubReplyAdded = { created -> controller.onSubReplyAdded?.invoke(root.id, created) },
@@ -179,6 +188,7 @@ internal fun ReplyDetailPage(
     type: Int = 1,
     upMid: Long = 0L,
     initialTargetReplyId: Long = 0L,
+    initialTargetReply: Comment? = null,
     listState: LazyListState = rememberLazyListState(),
     topInset: Dp = 0.dp,
     bottomInset: Dp = navBottomPadding(),
@@ -201,6 +211,8 @@ internal fun ReplyDetailPage(
         type = type,
         upMid = upMid,
         comment = comment,
+        initialTargetReplyId = initialTargetReplyId,
+        initialTargetReply = initialTargetReply,
         onSubReplyAdded = onSubReplyAdded,
         onSubReplyDeleted = onSubReplyDeleted,
         onRootDeleted = onRootDeleted,
@@ -242,6 +254,8 @@ internal fun ReplyDetailPage(
     var focusTick by remember(comment.id) { mutableIntStateOf(0) }
     var alignRequest by remember(comment.id) { mutableStateOf<Int?>(null) }
     var targetReplyHandled by remember(comment.id, initialTargetReplyId) { mutableStateOf(false) }
+    var highlightedReplyId by remember(comment.id, initialTargetReplyId) { mutableLongStateOf(0L) }
+    val highlightStrength = rememberCommentFocusHighlight(highlightedReplyId) { highlightedReplyId = 0L }
     var bottomStackPx by remember { mutableIntStateOf(0) }
 
     val emoteLookup = remember(emotePackages) { buildEmoteLookup(emotePackages) }
@@ -296,17 +310,19 @@ internal fun ReplyDetailPage(
         snapshotFlow { backFollow.value < 0.999f }.distinctUntilChanged().collect(onBackDraggingChange)
     }
 
-    LaunchedEffect(comment.id) {
+    LaunchedEffect(comment.id, initialTargetReplyId) {
         listState.scrollToItem(0)
         detailState.loadInitial()
         launch { loadEmotes(force = false) }
     }
 
-    LaunchedEffect(initialTargetReplyId, detailState.items.size) {
+    LaunchedEffect(initialTargetReplyId, replySortTransition.currentItems) {
         if (targetReplyHandled || initialTargetReplyId <= 0L) return@LaunchedEffect
-        val idx = detailState.items.indexOfFirst { it.id == initialTargetReplyId }
+        val idx = replySortTransition.currentItems.indexOfFirst { it.id == initialTargetReplyId }
         if (idx >= 0) {
             targetReplyHandled = true
+            highlightedReplyId = initialTargetReplyId
+            withFrameNanos { }
             listState.animateScrollToItem(SUB_REPLY_ITEM_OFFSET + idx)
         }
     }
@@ -477,6 +493,10 @@ internal fun ReplyDetailPage(
                                         .padding(top = 10.dp)
                                         .graphicsLayer { alpha = replySortTransition.itemAlpha() },
                                     insideMargin = PaddingValues(12.dp),
+                                    colors = commentFocusCardColors(
+                                        highlighted = reply.id == highlightedReplyId,
+                                        highlightStrength = highlightStrength,
+                                    ),
                                 ) {
                                     BiliCommentItem(
                                         comment = displayReply, onLike = { detailState.toggleLike(reply) }, onDislike = { detailState.toggleDislike(reply) },

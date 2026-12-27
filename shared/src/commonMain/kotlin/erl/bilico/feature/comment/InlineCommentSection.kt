@@ -57,6 +57,8 @@ internal fun LazyListScope.inlineCommentSectionItems(
     onReply: (Comment) -> Unit,
     onOpenImage: (List<DynamicImage>, Int) -> Unit,
     headerTopPadding: Boolean,
+    highlightedCommentId: Long = 0L,
+    highlightStrength: Float = 0f,
 ) {
     if (!hasCommentArea) return
     item(key = "comment-header") {
@@ -142,6 +144,10 @@ internal fun LazyListScope.inlineCommentSectionItems(
                             .padding(top = 10.dp)
                             .graphicsLayer { alpha = commentAlpha() },
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        colors = commentFocusCardColors(
+                            highlighted = comment.id == highlightedCommentId,
+                            highlightStrength = highlightStrength,
+                        ),
                         onClick = { replyThread.open(comment) },
                     ) {
                         CommentRevealCrossfadeContainer(
@@ -175,6 +181,7 @@ internal fun LazyListScope.inlineCommentSectionItems(
                                     }
                                 },
                                 onOpenReplies = { replyThread.open(it) },
+                                onOpenSubReply = { root, sub -> replyThread.open(root, sub.id, sub) },
                                 onOpenUser = { mid -> nav.push(Route.Space(mid)) },
                                 onOpenImage = onOpenImage,
                                 currentMid = currentMid,

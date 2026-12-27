@@ -72,6 +72,7 @@ internal fun BiliCommentItem(
     onDislike: () -> Unit,
     onReply: () -> Unit,
     onOpenReplies: ((Comment) -> Unit)? = null,
+    onOpenSubReply: ((Comment, Comment) -> Unit)? = null,
     onOpenUser: (Long) -> Unit = {},
     onOpenImage: (List<DynamicImage>, Int) -> Unit = { _, _ -> },
     isSubReply: Boolean = false,
@@ -308,22 +309,37 @@ internal fun BiliCommentItem(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     previewReplies.forEach { reply ->
-                        RichCommentText(
-                            content = reply.content,
-                            emotes = reply.emotes,
-                            mentions = reply.mentions,
-                            prefixUserName = reply.userName,
-                            prefixIsUp = reply.isUp,
-                            compactEmotes = true,
-                            style = COUITheme.textStyles.body2.copy(
-                                fontSize = 13.5.sp,
-                                lineHeight = 19.5.sp,
-                            ),
-                            color = COUITheme.colorScheme.onSurface,
-                            prefixColor = linkBlue,
-                            maxLines = 2,
-                            onOpenUser = onOpenUser,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(SquircleShape(6.dp))
+                                .clickable {
+                                    if (onOpenSubReply != null) {
+                                        onOpenSubReply(comment, reply)
+                                    } else {
+                                        onOpenReplies(comment)
+                                    }
+                                }
+                                .padding(vertical = 1.dp),
+                        ) {
+                            RichCommentText(
+                                content = reply.content,
+                                emotes = reply.emotes,
+                                mentions = reply.mentions,
+                                prefixUserName = reply.userName,
+                                prefixIsUp = reply.isUp,
+                                compactEmotes = true,
+                                enableLinks = false,
+                                style = COUITheme.textStyles.body2.copy(
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 19.5.sp,
+                                ),
+                                color = COUITheme.colorScheme.onSurface,
+                                prefixColor = linkBlue,
+                                maxLines = 2,
+                                onOpenUser = onOpenUser,
+                            )
+                        }
                         if (reply.pictures.isNotEmpty()) {
                             CommentPicturesGrid(
                                 pictures = reply.pictures,

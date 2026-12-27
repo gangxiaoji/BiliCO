@@ -821,8 +821,8 @@ class DynamicRepository(
     }
 
     /**
-     * 精选评论的 `desc.text` 有时只留了表情，昵称和正文都在 `rich_text_nodes` 里，
-     * 所以按节点拼一遍；节点为空才退回 `text`。同时拆分昵称与正文供跳转定位。
+     * 精选评论的 `desc.text` 通常只含评论正文，作者昵称与 UID（`rid`）在首个 `RICH_TEXT_NODE_TYPE_AT` 节点里，
+     * 优先按节点结构拆分作者 UID / 昵称与正文，缺失时再按冒号回退拆分。
      */
     private fun DynamicDesc.toHotReply(rpid: Long = 0L): DynamicHotReply? {
         val nodes = richTextNodes
@@ -832,15 +832,50 @@ class DynamicRepository(
             text.trim()
         }
         if (body.isBlank()) return null
-        val colonIdx = body.indexOf('：').takeIf { it > 0 }
-            ?: body.indexOf(':').takeIf { it > 0 && it <= 32 }
-            ?: -1
-        val authorName = if (colonIdx > 0) body.substring(0, colonIdx).trim() else ""
-        val contentText = if (colonIdx > 0) body.substring(colonIdx + 1).trim() else body
+
+        val firstNode = nodes.firstOrNull()
+        val firstText = firstNode?.text?.ifBlank { firstNode.origText }.orEmpty().trim()
+        val hasLeadingAuthorNode = firstNode != null && (
+            firstNode.type == "RICH_TEXT_NODE_TYPE_AT" ||
+                firstNode.rid.trim().toLongOrNull()?.let { it > 0L } == true
+            ) && (firstText.endsWith('：') || firstText.endsWith(':') || nodes.size > 1)
+
+        val authorMid: Long
+        val authorName: String
+        val contentText: String
+        if (hasLeadingAuthorNode) {
+            authorMid = firstNode.rid.trim().toLongOrNull()?.takeIf { it > 0L } ?: 0L
+            authorName = firstText.trimEnd('：', ':').trim()
+            val tailNodesText = nodes.drop(1)
+                .joinToString("") { it.text.ifBlank { it.origText } }
+                .trim()
+                .removePrefix("：")
+                .removePrefix(":")
+                .trim()
+            val fallbackDescText = text.trim()
+            contentText = tailNodesText.ifBlank {
+                if (authorName.isNotEmpty()) {
+                    fallbackDescText
+                        .removePrefix("$authorName：")
+                        .removePrefix("$authorName:")
+                        .trim()
+                } else {
+                    fallbackDescText
+                }
+            }
+        } else {
+            authorMid = 0L
+            val colonIdx = body.indexOf('：').takeIf { it > 0 }
+                ?: body.indexOf(':').takeIf { it > 0 && it <= 32 }
+                ?: -1
+            authorName = if (colonIdx > 0) body.substring(0, colonIdx).trim() else ""
+            contentText = if (colonIdx > 0) body.substring(colonIdx + 1).trim() else body
+        }
         return DynamicHotReply(
             text = body,
             emotes = nodes.toEmoteMap(),
             rpid = rpid,
+            authorMid = authorMid,
             authorName = authorName,
             contentText = contentText,
         )

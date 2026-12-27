@@ -110,6 +110,9 @@ internal class BiliApiImpl(private val http: HttpClient) : BiliApi {
     override suspend fun subComments(params: Map<String, String>): ReplyResponse =
         get("x/v2/reply/reply", params)
 
+    override suspend fun dialogComments(params: Map<String, String>): ReplyResponse =
+        get("x/v2/reply/dialog/cursor", params)
+
     override suspend fun addComment(fields: Map<String, String>): AddReplyResponse =
         postForm("x/v2/reply/add", fields)
 

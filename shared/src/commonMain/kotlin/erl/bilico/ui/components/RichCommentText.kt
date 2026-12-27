@@ -85,6 +85,7 @@ fun RichCommentText(
     badgeLabel: String? = null,
     compactEmotes: Boolean = false,
     selectable: Boolean = false,
+    enableLinks: Boolean = true,
     style: TextStyle = COUITheme.textStyles.body2,
     color: Color = COUITheme.colorScheme.onSurface,
     prefixColor: Color = hyperlinkColor(),
@@ -110,9 +111,9 @@ fun RichCommentText(
     val currentSeek by rememberUpdatedState(commentSeekCallback)
     val currentUriHandler by rememberUpdatedState(uriHandler)
     val currentOpenUser by rememberUpdatedState(onOpenUser)
-    val enableTimestamps = commentSeekCallback != null
-    val enableUserLinks = onOpenUser != null && mentions.isNotEmpty()
-    val enableUserNameLinks = openUserNameCallback != null
+    val enableTimestamps = enableLinks && commentSeekCallback != null
+    val enableUserLinks = enableLinks && onOpenUser != null && mentions.isNotEmpty()
+    val enableUserNameLinks = enableLinks && openUserNameCallback != null
 
     val rawDisplay = content.ifBlank { if (emotes.isEmpty()) "[图片评论]" else "" }
     val (annotated, inlineMap) = remember(
@@ -123,6 +124,7 @@ fun RichCommentText(
         prefixIsUp,
         badgeLabel,
         compactEmotes,
+        enableLinks,
         prefixColor,
         suffixText,
         suffixColor,
@@ -148,7 +150,7 @@ fun RichCommentText(
                 openUrlAction("https://www.bilibili.com/video/$bvid", null)
             }
         }
-        val openTopicAction: ((String) -> Unit)? = if (currentOpenTopic != null) {
+        val openTopicAction: ((String) -> Unit)? = if (enableLinks && currentOpenTopic != null) {
             { topic -> currentOpenTopic?.invoke(topic) }
         } else {
             null
@@ -203,6 +205,10 @@ fun RichCommentText(
             rawDisplay
         }
         fun appendSegment(seg: String) {
+            if (!enableLinks) {
+                builder.append(seg)
+                return
+            }
             builder.appendRichSegment(
                 segment = seg,
                 mentionColor = prefixColor,

@@ -106,6 +106,8 @@ internal fun LazyListScope.dynamicDetailCommentItems(
     onReply: (Comment) -> Unit,
     onOpenImage: (List<DynamicImage>, Int) -> Unit,
     headerTopPadding: Boolean,
+    highlightedCommentId: Long = 0L,
+    highlightStrength: Float = 0f,
 ) {
     inlineCommentSectionItems(
         commentCountHint = currentItem.commentCount.toLong(),
@@ -122,5 +124,7 @@ internal fun LazyListScope.dynamicDetailCommentItems(
         onReply = onReply,
         onOpenImage = onOpenImage,
         headerTopPadding = headerTopPadding,
+        highlightedCommentId = highlightedCommentId,
+        highlightStrength = highlightStrength,
     )
 }

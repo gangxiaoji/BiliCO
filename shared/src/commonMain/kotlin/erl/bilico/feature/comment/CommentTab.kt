@@ -26,10 +26,12 @@ import io.github.suqi8.coui.kmp.basic.BottomFloatingNavigationBarDefaults
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,17 +92,21 @@ fun CommentTab(
     targetReplyId: Long = 0L,
     targetMatchAuthor: String = "",
     targetMatchText: String = "",
+    targetMatchMid: Long = 0L,
     replyThreadController: ReplyThreadController? = null,
     showFab: Boolean = true,
     composeTrigger: Int = 0,
 ) {
     BindScrollToTop(listState)
     val viewModel: CommentViewModel = viewModel(
-        key = "comment-$type-$oid-$targetRootId-$targetReplyId-${targetMatchText.hashCode()}",
+        key = "comment-$type-$oid-$targetRootId-$targetReplyId-$targetMatchMid-${targetMatchAuthor.hashCode()}-${targetMatchText.hashCode()}",
     ) {
         CommentViewModel(
             container.comments, oid, type, targetRootId, targetReplyId,
-            upMid = upMid, targetMatchAuthor = targetMatchAuthor, targetMatchText = targetMatchText,
+            upMid = upMid,
+            targetMatchAuthor = targetMatchAuthor,
+            targetMatchText = targetMatchText,
+            targetMatchMid = targetMatchMid,
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -119,6 +125,8 @@ fun CommentTab(
     val threadController = replyThreadController ?: localThreadController
     var composeTarget by remember { mutableStateOf<ComposeTarget?>(null) }
     var imageViewer by remember { mutableStateOf<Pair<List<DynamicImage>, Int>?>(null) }
+    var highlightedCommentId by remember(type, oid) { mutableLongStateOf(0L) }
+    val highlightStrength = rememberCommentFocusHighlight(highlightedCommentId) { highlightedCommentId = 0L }
 
     LaunchedEffect(viewModel, threadController) {
         threadController.onSubReplyAdded = viewModel::onSubReplyAdded
@@ -130,20 +138,22 @@ fun CommentTab(
         threadController.itemsSnapshot = state.items
     }
 
-    LaunchedEffect(state.focusRootId, state.items.size) {
+    LaunchedEffect(state.focusRootId, sortTransition.currentItems) {
         val focusId = state.focusRootId
-        if (focusId > 0L && state.items.isNotEmpty()) {
-            val idx = state.items.indexOfFirst { it.id == focusId }
+        if (focusId > 0L && sortTransition.currentItems.isNotEmpty()) {
+            val idx = sortTransition.currentItems.indexOfFirst { it.id == focusId }
             if (idx >= 0) {
+                highlightedCommentId = focusId
+                withFrameNanos { }
                 listState.animateScrollToItem(idx + 1)
+                viewModel.consumeFocusTarget()
             }
-            viewModel.consumeFocusTarget()
         }
     }
 
     LaunchedEffect(state.pendingReplyDialog) {
         val pending = state.pendingReplyDialog ?: return@LaunchedEffect
-        threadController.open(pending.first, pending.second)
+        threadController.open(pending.root, pending.targetReplyId, pending.targetReply)
         viewModel.consumeReplyDialog()
     }
 
@@ -237,6 +247,10 @@ fun CommentTab(
                                         .padding(top = 10.dp)
                                         .graphicsLayer { alpha = sortTransition.itemAlpha() },
                                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                    colors = commentFocusCardColors(
+                                        highlighted = comment.id == highlightedCommentId,
+                                        highlightStrength = highlightStrength,
+                                    ),
                                 ) {
                                     BiliCommentItem(
                                         comment = comment,
@@ -263,6 +277,9 @@ fun CommentTab(
                                         },
                                         onOpenReplies = {
                                             threadController.open(it)
+                                        },
+                                        onOpenSubReply = { root, sub ->
+                                            threadController.open(root, sub.id, sub)
                                         },
                                         onOpenUser = onOpenUser,
                                         onOpenImage = { imgs, idx -> imageViewer = imgs to idx },

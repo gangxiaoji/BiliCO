@@ -338,6 +338,7 @@ internal fun SpaceTabPage(
                                         commentRootId = reply.rpid,
                                         commentMatchAuthor = reply.authorName,
                                         commentMatchText = reply.contentText,
+                                        commentMatchMid = reply.authorMid,
                                         initialAspect = video.aspect,
                                     ),
                                     origin,
@@ -350,6 +351,7 @@ internal fun SpaceTabPage(
                                         commentRootId = reply.rpid,
                                         commentMatchAuthor = reply.authorName,
                                         commentMatchText = reply.contentText,
+                                        commentMatchMid = reply.authorMid,
                                     ),
                                 )
 
@@ -360,6 +362,7 @@ internal fun SpaceTabPage(
                                         commentRootId = reply.rpid,
                                         commentMatchAuthor = reply.authorName,
                                         commentMatchText = reply.contentText,
+                                        commentMatchMid = reply.authorMid,
                                     ),
                                     origin,
                                 )

@@ -343,6 +343,7 @@ fun DynamicScreen(
                                         commentRootId = reply.rpid,
                                         commentMatchAuthor = reply.authorName,
                                         commentMatchText = reply.contentText,
+                                        commentMatchMid = reply.authorMid,
                                         initialAspect = video.aspect,
                                     ),
                                     origin,
@@ -355,6 +356,7 @@ fun DynamicScreen(
                                         commentRootId = reply.rpid,
                                         commentMatchAuthor = reply.authorName,
                                         commentMatchText = reply.contentText,
+                                        commentMatchMid = reply.authorMid,
                                     ),
                                 )
 
@@ -365,6 +367,7 @@ fun DynamicScreen(
                                         commentRootId = reply.rpid,
                                         commentMatchAuthor = reply.authorName,
                                         commentMatchText = reply.contentText,
+                                        commentMatchMid = reply.authorMid,
                                     ),
                                     origin,
                                 )

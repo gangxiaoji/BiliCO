@@ -10,6 +10,7 @@ sealed interface Route {
         val commentTargetId: Long = 0L,
         val commentMatchAuthor: String = "",
         val commentMatchText: String = "",
+        val commentMatchMid: Long = 0L,
         val offline: Boolean = false,
         /** 推荐流下发的商业推广（小火箭）内容，只在详情页标题前标注。 */
         val promoted: Boolean = false,
@@ -60,6 +61,7 @@ sealed interface Route {
         val commentTargetId: Long = 0L,
         val commentMatchAuthor: String = "",
         val commentMatchText: String = "",
+        val commentMatchMid: Long = 0L,
     ) : Route
     data class Opus(
         val dynamicId: String,
@@ -68,6 +70,7 @@ sealed interface Route {
         val commentTargetId: Long = 0L,
         val commentMatchAuthor: String = "",
         val commentMatchText: String = "",
+        val commentMatchMid: Long = 0L,
     ) : Route
     data class Chat(val talkerId: Long, val talkerName: String = "", val talkerFace: String = "") : Route
     data class Search(val query: String = "") : Route
