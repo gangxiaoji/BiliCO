@@ -110,6 +110,10 @@ internal fun RouteLayer(
     container: AppContainer,
     screenConfig: ScreenConfig,
     frozen: FrozenPortrait?,
+    launchWebQrScanner: (() -> Unit)?,
+    pendingWebQrScan: String?,
+    pendingWebQrScanId: Long,
+    onPendingWebQrScanHandled: () -> Unit,
 ) {
     val progress: () -> Float = { entry.progress.value }
     val isMinimized = index < 0
@@ -358,7 +362,15 @@ internal fun RouteLayer(
                         Modifier.fillMaxSize()
                     },
                 ) {
-                    RouteContent(entry.route, nav, container)
+                    RouteContent(
+                        route = entry.route,
+                        nav = nav,
+                        container = container,
+                        launchWebQrScanner = launchWebQrScanner.takeIf { isTop },
+                        pendingWebQrScan = pendingWebQrScan.takeIf { isTop },
+                        pendingWebQrScanId = pendingWebQrScanId,
+                        onPendingWebQrScanHandled = if (isTop) onPendingWebQrScanHandled else ({}),
+                    )
                 }
             }
         }
@@ -422,7 +434,15 @@ internal fun RouteLayer(
 }
 
 @Composable
-private fun RouteContent(route: Route, nav: NavState, container: AppContainer) {
+private fun RouteContent(
+    route: Route,
+    nav: NavState,
+    container: AppContainer,
+    launchWebQrScanner: (() -> Unit)?,
+    pendingWebQrScan: String?,
+    pendingWebQrScanId: Long,
+    onPendingWebQrScanHandled: () -> Unit,
+) {
     when (route) {
         Route.Main -> MainShell(nav, container)
         is Route.Video -> VideoScreen(
@@ -470,7 +490,14 @@ private fun RouteContent(route: Route, nav: NavState, container: AppContainer) {
         is Route.Pgc -> PgcScreen(container, nav, route.seasonId, route.epId, route.startSec * 1000, route.offline)
         Route.Messages -> MessageScreen(container, nav)
         Route.BangumiFollow -> BangumiFollowScreen(container, nav)
-        Route.Login -> LoginScreen(container, nav)
+        Route.Login -> LoginScreen(
+            container = container,
+            nav = nav,
+            onScanWebQr = launchWebQrScanner,
+            pendingWebQrScan = pendingWebQrScan,
+            pendingWebQrScanId = pendingWebQrScanId,
+            onPendingWebQrScanHandled = onPendingWebQrScanHandled,
+        )
         Route.AppLogin -> LoginScreen(container, nav, appOnly = true)
         Route.WebLogin -> WebLoginScreen(container, nav)
         Route.WebProfileEdit -> WebProfileEditScreen(container, nav)

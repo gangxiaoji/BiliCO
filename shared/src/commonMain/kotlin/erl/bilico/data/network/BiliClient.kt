@@ -99,6 +99,24 @@ class BiliClient(
         }
     }
 
+    /**
+     * Web QR authorization must not use biliCookieAndHeaderPlugin: that plugin injects all
+     * stored cookies and persists response Set-Cookie headers into the active BiliCO session.
+     */
+    private val webQrAuthAllowlistPlugin = createClientPlugin("WebQrAuthAllowlist") {
+        onRequest { request, _ ->
+            val url = request.url
+            val effectivePort = if (url.port == DEFAULT_PORT) url.protocol.defaultPort else url.port
+            val allowed = isAllowedWebQrAuthEndpoint(
+                scheme = url.protocol.name,
+                host = url.host.lowercase(),
+                effectivePort = effectivePort,
+                path = url.encodedPath,
+            )
+            if (!allowed) error("网页登录授权请求地址不受支持")
+        }
+    }
+
     val http: HttpClient = HttpClient {
         install(ContentNegotiation) { json(biliJson) }
         install(HttpTimeout) {
@@ -134,9 +152,26 @@ class BiliClient(
         }
     }
 
+    private val webQrAuthHttp: HttpClient by lazy {
+        HttpClient {
+            followRedirects = false
+            install(ContentNegotiation) { json(biliJson) }
+            install(HttpTimeout) {
+                connectTimeoutMillis = 10_000
+                requestTimeoutMillis = 20_000
+                socketTimeoutMillis = 20_000
+            }
+            // Deliberately no Cookie plugin: requests add only the current SESSDATA/CSRF pair,
+            // and Set-Cookie responses are neither stored nor copied into the app session.
+            install(webQrAuthAllowlistPlugin)
+        }
+    }
+
     val api: BiliApi = BiliApiImpl(http)
 
     val passportApi: PassportApi by lazy { PassportApiImpl(passportHttp) }
+
+    val webQrAuthApi: WebQrAuthApi by lazy { WebQrAuthApiImpl(webQrAuthHttp) }
 
     val wbi = WbiKeyManager(context, api = { api })
     val buvid = BuvidManager(cookies = cookieStore, api = { api })
