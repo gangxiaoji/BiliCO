@@ -443,6 +443,22 @@ private val BILI_TOY_ANDROID_BRIDGE_COMPAT_JS = """
             var params = payload.params;
             emitToyNavigateRequest(params);
             rememberToyNavigation(message.id, realSource(event.source));
+            var jsbToySlug = params && (params.type === 6 || params.type === "6") &&
+                typeof params.id === "string" ? params.id : "";
+            if (location.origin === "https://www.bilibili.com" &&
+                location.pathname === "/toy/GameHub/index.html" &&
+                /^[A-Za-z0-9_-]{1,128}$/.test(jsbToySlug)) {
+                event.stopImmediatePropagation();
+                event.stopPropagation();
+                try {
+                    event.source.postMessage({
+                        ns: "toy-sdk-rpc", type: "response", id: message.id,
+                        payload: {ok: true, data: {code: 0, data: {}, message: ""}}
+                    }, toyOrigin);
+                    location.href = "https://www.bilibili.com/toy/" + jsbToySlug + "/index.html";
+                } catch (e) {}
+                return;
+            }
             var jsbBvid = params && params.type === 1 && typeof params.id === "string" ? params.id : "";
             if (!/^BV1[0-9A-Za-z]{9}$/.test(jsbBvid)) return;
             event.stopImmediatePropagation();

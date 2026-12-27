@@ -1,6 +1,5 @@
 package erl.bilico.feature.toy
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -36,8 +35,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -64,9 +61,12 @@ import erl.bilico.ui.components.EmptyState
 import erl.bilico.ui.components.ErrorState
 import erl.bilico.ui.components.LoadingState
 import erl.bilico.ui.components.SecondaryPagerPage
+import erl.bilico.ui.components.StarFilledIcon
+import erl.bilico.ui.components.StarOutlineIcon
 import erl.bilico.ui.components.navBottomPadding
 import erl.bilico.ui.topBarScrollPx
 import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.basic.TopAppBarSearchBar
@@ -76,9 +76,6 @@ import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 private val TOY_CATEGORIES = listOf(
     "ALL" to "全部",
@@ -589,24 +586,10 @@ private fun ToyEntryCard(
 
 @Composable
 private fun ToyFavoriteIcon(favorite: Boolean) {
-    val tint = COUITheme.colorScheme.onSurface
-    Canvas(Modifier.size(24.dp)) {
-        val center = size.minDimension / 2f
-        val outerRadius = center * 0.88f
-        val innerRadius = outerRadius * 0.43f
-        val star = Path()
-        repeat(10) { point ->
-            val angle = PI * point / 5.0 - PI / 2.0
-            val radius = if (point % 2 == 0) outerRadius else innerRadius
-            val x = center + cos(angle).toFloat() * radius
-            val y = center + sin(angle).toFloat() * radius
-            if (point == 0) star.moveTo(x, y) else star.lineTo(x, y)
-        }
-        star.close()
-        if (favorite) {
-            drawPath(star, tint)
-        } else {
-            drawPath(star, tint, style = Stroke(width = 1.8.dp.toPx()))
-        }
-    }
+    Icon(
+        imageVector = if (favorite) StarFilledIcon else StarOutlineIcon,
+        contentDescription = null,
+        modifier = Modifier.size(22.dp),
+        tint = if (favorite) COUITheme.colorScheme.primary else COUITheme.colorScheme.onSurfaceSecondary,
+    )
 }
