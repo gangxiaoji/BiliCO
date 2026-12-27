@@ -74,6 +74,23 @@ internal val MeSwitchAccountIcon: ImageVector
 internal val MeLogoutIcon: ImageVector
     get() = COUIIcons.DualTone.Logout
 
+internal val MeWebQrAuthorizationIcon: ImageVector by lazy {
+    unifiedStrokeIcon(
+        name = "MeWebQrAuthorization",
+        paths = listOf(
+            "M4.5,9V5.8C4.5,5.08 5.08,4.5 5.8,4.5H9",
+            "M15,4.5H18.2C18.92,4.5 19.5,5.08 19.5,5.8V9",
+            "M19.5,15V18.2C19.5,18.92 18.92,19.5 18.2,19.5H15",
+            "M9,19.5H5.8C5.08,19.5 4.5,18.92 4.5,18.2V15",
+            "M7.4,7.4H10.2V10.2H7.4Z",
+            "M13.8,7.4H16.6V10.2H13.8Z",
+            "M7.4,13.8H10.2V16.6H7.4Z",
+            "M13.4,13.4H15.4V15.4H13.4Z",
+            "M16.8,16.8H18.6V18.6H16.8Z",
+        ),
+    )
+}
+
 internal data class VectorLayer(
     val path: String,
     val alpha: Float = 1f,

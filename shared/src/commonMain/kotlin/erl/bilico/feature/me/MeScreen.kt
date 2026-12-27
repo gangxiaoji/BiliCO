@@ -99,6 +99,7 @@ import erl.bilico.ui.components.MeLogoutIcon
 import erl.bilico.ui.components.MeMessageIcon
 import erl.bilico.ui.components.MeSettingsIcon
 import erl.bilico.ui.components.MeSwitchAccountIcon
+import erl.bilico.ui.components.MeWebQrAuthorizationIcon
 import erl.bilico.ui.components.MeWatchLaterIcon
 import erl.bilico.ui.components.ShortListOverscrollHost
 import erl.bilico.ui.components.navBottomPadding
@@ -221,6 +222,23 @@ fun MeScreen(
                     onOpenSpace = { nav.push(Route.Space(current.mid)) },
                     onOpenFollowing = { nav.push(Route.Following) },
                 )
+            }
+            item(key = "web-qr-authorization") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = CardDefaults.GroupCornerRadius,
+                    insideMargin = PaddingValues(0.dp),
+                    weight = CardDefaults.GroupWeight,
+                ) {
+                    EntryRow(
+                        title = "网页登录授权",
+                        icon = MeWebQrAuthorizationIcon,
+                        palette = MeIconPalette.Blue,
+                        position = CardListPosition.None,
+                        statusText = "用当前账号授权其他网页",
+                        onClick = { nav.push(Route.WebQrAuthorization) },
+                    )
+                }
             }
         }
 
