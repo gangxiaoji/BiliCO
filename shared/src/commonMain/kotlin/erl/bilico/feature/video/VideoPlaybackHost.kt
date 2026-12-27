@@ -74,12 +74,22 @@ internal inline fun BiliPlayer.togglePlaybackOrReplay(onRestartEnded: () -> Unit
     }
 }
 
+internal fun hasRoutePlaybackIntent(isPlaying: Boolean, hasPlayIntent: Boolean): Boolean =
+    isPlaying || hasPlayIntent
+
+internal fun shouldResumeAfterRouteCover(
+    interruptedByNavigation: Boolean,
+    sameMedia: Boolean,
+    playWhenReady: Boolean,
+): Boolean = interruptedByNavigation && sameMedia && !playWhenReady
+
 @Composable
 internal fun VideoPlaybackEffects(
     player: BiliPlayer,
     bvid: String,
     isTop: Boolean,
     isActiveRoute: Boolean,
+    pauseWhenCovered: Boolean,
     isPlaying: Boolean,
     state: VideoUiState,
     viewModel: VideoViewModel,
@@ -174,12 +184,14 @@ internal fun VideoPlaybackEffects(
     var loadedCid by remember(bvid) { mutableStateOf<Long?>(null) }
     var loadedAudioOnly by remember(bvid) { mutableStateOf(audioOnly) }
     var interruptedByNavPush by remember(bvid) { mutableStateOf(false) }
-    LaunchedEffect(isTop, player) {
+    LaunchedEffect(isTop, player, pauseWhenCovered) {
         if (!isTop) {
             loadedCid = null
-            if (player.isPlaying || player.hasPlayIntent) {
+            // pause() clears playWhenReady, so preserve the intent before pausing the covered player.
+            if (hasRoutePlaybackIntent(player.isPlaying, player.hasPlayIntent)) {
                 interruptedByNavPush = true
             }
+            if (pauseWhenCovered && player.isPlaying) player.pause()
         }
     }
 
@@ -196,7 +208,12 @@ internal fun VideoPlaybackEffects(
             loadedAudioOnly = audioOnly
             PlaybackBridge.markRouteOwner(player, bvid)
             currentAttempts.adopt(source, headers, mediaId, audioOnly = audioOnly)
-            if (interruptedByNavPush && !player.playWhenReady) {
+            if (shouldResumeAfterRouteCover(
+                    interruptedByNavigation = interruptedByNavPush,
+                    sameMedia = PlaybackBridge.activeMediaId == mediaId,
+                    playWhenReady = player.playWhenReady,
+                )
+            ) {
                 player.play()
             }
             interruptedByNavPush = false
