@@ -538,7 +538,9 @@ function testGameHubToyNavigateRoutesSlugSafely() {
   );
   assert.equal(hostNavigationRequests, 0, 'the host error handler does not receive the supported GameHub request');
   assert.deepEqual(
-    h.frameMessages.filter(({ message }) => message.id === 'gamehub-child-private-id'),
+    JSON.parse(JSON.stringify(
+      h.frameMessages.filter(({ message }) => message.id === 'gamehub-child-private-id'),
+    )),
     [{
       message: {
         ns: 'toy-sdk-rpc', type: 'response', id: 'gamehub-child-private-id',
