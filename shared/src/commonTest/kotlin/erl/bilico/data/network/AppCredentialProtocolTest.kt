@@ -83,6 +83,20 @@ class AppCredentialProtocolTest {
     }
 
     @Test
+    fun geetestCaptchaUsesCurrentOfficialV3Script() {
+        val captcha = AppCredentialCaptchaChallenge(
+            gt = "a".repeat(16),
+            challenge = "b".repeat(16),
+            recaptchaToken = "test-token",
+        )
+
+        val dataUrl = appCredentialGeeTestDataUrl(captcha)
+
+        assertContains(dataUrl, "gt.0.5.0.js")
+        assertFalse(dataUrl.contains("gt.0.4.js"))
+    }
+
+    @Test
     fun serverErrorReportsWhichLoginStageFailedWithoutEchoingInputs() {
         val message = safeAppCredentialAuthError(-400, AppCredentialAuthStage.PASSWORD_LOGIN)
 
