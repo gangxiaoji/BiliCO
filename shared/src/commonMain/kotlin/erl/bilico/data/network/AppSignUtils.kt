@@ -49,6 +49,21 @@ object AppSignUtils {
     fun signForAndroidQrLogin(params: Map<String, String>): Map<String, String> =
         signEncoded(params + ("appkey" to ANDROID_LOGIN_APP_KEY), ANDROID_LOGIN_APP_SEC)
 
+    /** Phone Passport password/SMS requests use the normal Android app profile; QR auth keeps its own key. */
+    fun signForAndroidPhonePassport(params: Map<String, String>): Map<String, String> =
+        signForAndroidPhonePassportAt(params, getTimestamp())
+
+    internal fun signForAndroidPhonePassportAt(
+        params: Map<String, String>,
+        timestampSeconds: Long,
+    ): Map<String, String> = signEncoded(
+        (params - "sign") + mapOf(
+            "appkey" to ANDROID_APP_KEY,
+            "ts" to timestampSeconds.toString(),
+        ),
+        ANDROID_APP_SEC,
+    )
+
     private fun signEncoded(params: Map<String, String>, appSec: String): Map<String, String> {
         val sorted = LinkedHashMap<String, String>(params.size + 1)
         params.keys.sorted().forEach { k -> sorted[k] = params[k].orEmpty() }

@@ -50,6 +50,7 @@ fun AppCredentialLoginScreen(
 ) {
     val account by container.session.account.collectAsStateWithLifecycle()
     val hasCredential = container.appCredentials.hasCredentialForCurrentAccount()
+    var editingCredential by remember(account?.mid, hasCredential) { mutableStateOf(!hasCredential) }
     val scope = rememberCoroutineScope()
     val captchaController = rememberBiliWebViewController()
     var username by remember { mutableStateOf("") }
@@ -121,7 +122,33 @@ fun AppCredentialLoginScreen(
                         color = COUITheme.colorScheme.onSurface,
                     )
 
-                    if (loginChallenge == null) {
+                    if (loginChallenge == null && hasCredential && !editingCredential) {
+                        Text(
+                            text = "当前账号已绑定独立 App 凭证",
+                            style = COUITheme.textStyles.title3,
+                        )
+                        Text(
+                            text = "后续网页登录码授权会自动复用此凭证，无需每次重新登录或绑定。密码不会保存；凭证仅与当前 BiliCO UID 关联。",
+                            style = COUITheme.textStyles.body1,
+                            color = COUITheme.colorScheme.onSurfaceSecondary,
+                        )
+                        Button(
+                            enabled = !submitting,
+                            onClick = {
+                                editingCredential = true
+                                message = null
+                            },
+                        ) {
+                            Text("更新独立凭证")
+                        }
+                    } else if (loginChallenge == null) {
+                        if (hasCredential) {
+                            Text(
+                                text = "更新现有独立凭证；如果更新失败，原凭证仍会保留。",
+                                style = COUITheme.textStyles.footnote2,
+                                color = COUITheme.colorScheme.onSurfaceSecondary,
+                            )
+                        }
                         TextField(
                             value = username,
                             onValueChange = { username = it; message = null },
@@ -211,7 +238,7 @@ fun AppCredentialLoginScreen(
                                 }
                             },
                         ) {
-                            Text(if (submitting) "处理中…" else if (hasCredential) "更新独立凭证" else "绑定独立凭证")
+                            Text(if (submitting) "处理中…" else if (hasCredential) "更新并保存" else "绑定独立凭证")
                         }
                     } else {
                         val challenge = loginChallenge!!
