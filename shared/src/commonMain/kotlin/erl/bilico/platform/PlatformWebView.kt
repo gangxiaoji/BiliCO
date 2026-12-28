@@ -24,6 +24,12 @@ class BiliWebViewController {
     private val mutableDiagnosticLogs = mutableStateListOf<String>()
     val diagnosticLogs: List<String> get() = mutableDiagnosticLogs
 
+    var appCredentialCaptchaDiagnosticsEnabled by mutableStateOf(false)
+        private set
+
+    private val mutableAppCredentialCaptchaDiagnosticLogs = mutableStateListOf<String>()
+    val appCredentialCaptchaDiagnosticLogs: List<String> get() = mutableAppCredentialCaptchaDiagnosticLogs
+
     internal var goBackAction: (() -> Boolean)? = null
     internal var reloadAction: (() -> Unit)? = null
     internal var readCookiesAction: (() -> Map<String, String>)? = null
@@ -39,8 +45,27 @@ class BiliWebViewController {
         mutableDiagnosticLogs.add(line)
     }
 
+    internal fun setAppCredentialCaptchaDiagnosticsEnabled(enabled: Boolean) {
+        if (!enabled || !appCredentialCaptchaDiagnosticsEnabled) {
+            mutableAppCredentialCaptchaDiagnosticLogs.clear()
+        }
+        appCredentialCaptchaDiagnosticsEnabled = enabled
+    }
+
+    internal fun appendAppCredentialCaptchaDiagnosticLog(line: String) {
+        if (!appCredentialCaptchaDiagnosticsEnabled) return
+        if (mutableAppCredentialCaptchaDiagnosticLogs.size >= 300) {
+            mutableAppCredentialCaptchaDiagnosticLogs.removeAt(0)
+        }
+        mutableAppCredentialCaptchaDiagnosticLogs.add(line)
+    }
+
     fun clearDiagnosticLogs() {
         mutableDiagnosticLogs.clear()
+    }
+
+    fun clearAppCredentialCaptchaDiagnosticLogs() {
+        mutableAppCredentialCaptchaDiagnosticLogs.clear()
     }
 
     fun goBack(): Boolean = goBackAction?.invoke() == true
