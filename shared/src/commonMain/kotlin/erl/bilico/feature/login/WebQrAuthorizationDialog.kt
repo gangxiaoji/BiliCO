@@ -97,7 +97,7 @@ fun WebQrAuthorizationDialog(
                     }
                     if (scene.requiresPhoneVerification) {
                         Text(
-                            text = "此请求还需要手机号验证；为避免绕过安全验证，本版本不会继续授权。",
+                            text = "此请求还需要额外手机号验证；此入口不会跳过验证或提交授权。请用 B 站官方客户端或网页完成此次授权。",
                             style = textStyles.footnote2,
                             color = colors.error,
                         )

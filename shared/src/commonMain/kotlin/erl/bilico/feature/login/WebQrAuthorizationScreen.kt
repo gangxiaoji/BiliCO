@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import erl.bilico.di.AppContainer
 import erl.bilico.ui.NavState
+import erl.bilico.ui.Route
 import erl.bilico.ui.components.SecondaryPage
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.Card
@@ -32,9 +33,14 @@ fun WebQrAuthorizationScreen(
     onPendingWebQrScanHandled: () -> Unit,
 ) {
     val account by container.session.account.collectAsStateWithLifecycle()
+    val hasAppCredential = container.appCredentials.hasCredentialForCurrentAccount()
     val autoScanStarted = rememberSaveable { mutableStateOf(false) }
     val viewModel: WebQrAuthorizationViewModel = viewModel {
-        WebQrAuthorizationViewModel(container.session, container.client.webQrAuthApi)
+        WebQrAuthorizationViewModel(
+            container.session,
+            container.client.webQrAuthApi,
+            container.appCredentials,
+        )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
 
@@ -46,6 +52,7 @@ fun WebQrAuthorizationScreen(
             !autoScanStarted.value &&
             account != null &&
             container.session.isLoggedIn() &&
+            hasAppCredential &&
             launchWebQrScanner != null
         ) {
             autoScanStarted.value = true
@@ -81,7 +88,7 @@ fun WebQrAuthorizationScreen(
                         color = COUITheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "扫描后会先展示授权网页、应用和账号信息；只有你确认后才会授权，不会更改 BiliCO 当前登录账号。",
+                        text = "需先绑定与当前账号匹配的独立 App 凭证。扫描后会先展示授权网页、应用和账号信息；只有你确认后才会授权，不会更改 BiliCO 当前登录账号。",
                         style = COUITheme.textStyles.footnote2,
                         color = COUITheme.colorScheme.onSurfaceSecondary,
                     )
@@ -92,12 +99,16 @@ fun WebQrAuthorizationScreen(
                             color = COUITheme.colorScheme.error,
                         )
                     }
+                    Button(onClick = { nav.push(Route.AppCredentialLogin) }) {
+                        Text(if (hasAppCredential) "重新绑定独立 App 凭证" else "绑定独立 App 凭证")
+                    }
                     Button(
                         onClick = {
-                            if (account != null && container.session.isLoggedIn()) {
+                            if (account != null && container.session.isLoggedIn() && hasAppCredential) {
                                 launchWebQrScanner?.invoke()
                             }
                         },
+                        enabled = account != null && container.session.isLoggedIn() && hasAppCredential,
                     ) {
                         Text(if (autoScanStarted.value) "重新扫描" else "开始扫描")
                     }

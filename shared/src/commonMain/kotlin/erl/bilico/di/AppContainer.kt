@@ -29,6 +29,7 @@ import erl.bilico.data.repository.SponsorBlockRepository
 import erl.bilico.data.repository.SubtitleRepository
 import erl.bilico.data.repository.VideoRepository
 import erl.bilico.data.repository.WatchLaterRepository
+import erl.bilico.data.session.AppCredentialRepository
 import erl.bilico.data.session.SessionRepository
 import erl.bilico.data.settings.SettingsRepository
 import erl.bilico.feature.cast.DlnaCastController
@@ -56,6 +57,8 @@ class AppContainer(context: PlatformContext) {
         buvid = client.buvid,
         scope = scope,
     )
+
+    val appCredentials = AppCredentialRepository(appContext, session, client.appCredentialApi)
 
     val settings = SettingsRepository(appContext, scope)
 

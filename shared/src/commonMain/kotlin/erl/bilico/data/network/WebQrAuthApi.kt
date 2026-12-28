@@ -23,10 +23,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
 private const val WEB_QR_PASSPORT_BASE = "https://passport.bilibili.com"
-private const val WEB_QR_REFERER = "https://account.bilibili.com/h5/account-h5/auth/scan-web"
+private const val WEB_QR_REFERER = "https://passport.bilibili.com/h5-app/passport/login/scan"
 private const val WEB_QR_USER_AGENT =
-    "Mozilla/5.0 BiliDroid/2.0.1 (bbcallen@gmail.com) os/android model/android_hd " +
-        "mobi_app/android_hd build/2001100 channel/master innerVer/2001100 osVer/15 network/2"
+    "Mozilla/5.0 BiliDroid/8.43.0 (bbcallen@gmail.com) os/android model/android " +
+        "mobi_app/android build/8430300 channel/master osVer/15 network/2"
 
 interface WebQrAuthApi {
     suspend fun loadScene(qrcodeKey: String, credentials: WebQrAuthCredentials): WebQrAuthScene
@@ -80,7 +80,10 @@ internal class WebQrAuthApiImpl(
             buildMap {
                 put("qrcode_key", qrcodeKey)
                 put("transient", transient.toString())
-                environmentKey?.takeIf { it.isNotBlank() }?.let { put("env_key", it) }
+                put("env_key", environmentKey?.takeIf { it.isNotBlank() }.orEmpty())
+                put("verify_code", "")
+                put("verify_key", "")
+                put("verify_type", "verify_tel")
             },
         )
         val response = http.submitForm(
@@ -97,7 +100,7 @@ internal class WebQrAuthApiImpl(
     }
 
     private fun requireValidKey(key: String) {
-        if (!Regex("[A-Za-z0-9_-]{16,256}").matches(key)) {
+        if (!Regex("[A-Za-z0-9_-]{32}").matches(key)) {
             throw WebQrAuthException(Int.MIN_VALUE)
         }
     }
@@ -108,32 +111,25 @@ internal class WebQrAuthApiImpl(
     ): Map<String, String> {
         val deviceId = credentials.buvid.ifBlank { "0" }
         val base = mapOf(
-            "actionKey" to "appkey",
-            "build" to "2001100",
+            "access_key" to credentials.appAccessToken,
+            "build" to "8430300",
             "buvid" to deviceId,
-            "c_locale" to "zh_CN",
-            "channel" to "master",
-            "device" to "pad",
-            "device_id" to deviceId,
-            "device_name" to "android",
-            "device_platform" to "android",
-            "local_id" to deviceId,
-            "mobi_app" to "android_hd",
-            "platform" to "android",
-            "s_locale" to "zh_CN",
-            "statistics" to "{\"appId\":5,\"platform\":3,\"version\":\"2.0.1\",\"abtest\":\"\"}",
             "csrf" to credentials.csrf,
+            "disable_rcmd" to "0",
+            "mobi_app" to "android",
+            "platform" to "android",
+            "statistics" to "{\"appId\":1,\"platform\":3,\"version\":\"8.43.0\",\"abtest\":\"\"}",
         ) + extra
-        return AppSignUtils.signForAndroidHdLogin(base)
+        return AppSignUtils.signForAndroidQrLogin(base)
     }
 
     private fun HttpRequestBuilder.authHeaders(credentials: WebQrAuthCredentials) {
-        header(HttpHeaders.Cookie, credentials.cookieHeader)
         header(HttpHeaders.UserAgent, WEB_QR_USER_AGENT)
-        header(HttpHeaders.Origin, "https://account.bilibili.com")
+        header(HttpHeaders.Origin, "https://passport.bilibili.com")
         header(HttpHeaders.Referrer, "$WEB_QR_REFERER/")
-        header("app-key", "android_hd")
+        header("app-key", "android64")
         header("env", "prod")
+        header("buvid", credentials.buvid)
     }
 
     private fun ensureSafeResponse(response: HttpResponse, expectedPath: String) {
