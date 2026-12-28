@@ -48,7 +48,7 @@ actual class AppCredentialVault actual constructor(context: PlatformContext) {
         }
     }
 
-    actual fun write(credential: AppCredential) = synchronized(lock) {
+    actual fun write(credential: AppCredential): Unit = synchronized(lock) {
         validate(credential)
         val payload = JSONObject()
             .put("mid", credential.accountMid)
@@ -85,6 +85,7 @@ actual class AppCredentialVault actual constructor(context: PlatformContext) {
         } finally {
             temp.delete()
         }
+        Unit
     }
 
     actual fun remove(accountMid: Long) = synchronized(lock) {
