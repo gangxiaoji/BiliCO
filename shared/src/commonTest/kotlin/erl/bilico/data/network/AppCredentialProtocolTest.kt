@@ -107,6 +107,7 @@ class AppCredentialProtocolTest {
         val dataUrl = appCredentialGeeTestDataUrl(captcha)
 
         assertContains(dataUrl, "product%3A%22bind%22")
+        assertContains(dataUrl, "https%3Atrue")
         assertContains(dataUrl, "c.verify%28%29")
         assertFalse(dataUrl.contains("appendTo"))
         assertContains(dataUrl, "window.addEventListener")

@@ -648,7 +648,7 @@ internal fun appCredentialGeeTestDataUrl(challenge: AppCredentialCaptchaChalleng
         initTimer=setTimeout(function(){diag(callbackReceived?"ready-timeout":"callback-timeout");fail("验证初始化超时，请重新加载验证");},15000);
         try{
             diag("init-call");
-            initGeetest({gt:"${challenge.gt}",challenge:"${challenge.challenge}",offline:false,new_captcha:true,product:"bind",width:"100%"},function(c){
+            initGeetest({gt:"${challenge.gt}",challenge:"${challenge.challenge}",offline:false,new_captcha:true,https:true,product:"bind",width:"100%"},function(c){
                 callbackReceived=true;
                 diag("init-callback");
                 try{
