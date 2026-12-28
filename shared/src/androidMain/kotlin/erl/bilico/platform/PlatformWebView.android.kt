@@ -53,6 +53,7 @@ private val DEFAULT_COOKIE_DOMAINS = listOf(
 private const val BILI_TOY_DIAGNOSTIC_PREFIX = "BILI_TOY_DIAG:"
 private const val BILI_TOY_SQUARE_DIAGNOSTIC_PREFIX = "BILI_TOY_SQUARE_DIAG:"
 private const val BILI_APP_CREDENTIAL_CAPTCHA_DIAGNOSTIC_PREFIX = "BILI_APPCAPTCHA_DIAG:"
+private const val BILI_APP_CREDENTIAL_CAPTCHA_DATA_PAGE_MARKER = "BILI_APPCAPTCHA_DIAG"
 private const val BILI_TOY_RELATION_PATH = "/x/toy/sdk/author/relation"
 private const val BILI_TOY_ACTION_TOKEN_PLACEHOLDER = "__BILI_TOY_ACTION_TOKEN__"
 private val BILI_APP_CREDENTIAL_CAPTCHA_DIAGNOSTIC_EVENTS = setOf(
@@ -735,7 +736,9 @@ private fun safeGeeTestDiagnosticHost(rawHost: String?): String {
 }
 
 private fun isAppCredentialCaptchaDataPage(url: String?): Boolean =
-    url?.startsWith("data:text/html;charset=utf-8,", ignoreCase = true) == true
+    url != null &&
+        url.startsWith("data:text/html;charset=utf-8,", ignoreCase = true) &&
+        url.contains(BILI_APP_CREDENTIAL_CAPTCHA_DATA_PAGE_MARKER, ignoreCase = true)
 
 private fun recordAppCredentialCaptchaDiagnostic(controller: BiliWebViewController, message: String) {
     if (!controller.appCredentialCaptchaDiagnosticsEnabled) return
@@ -746,6 +749,16 @@ private fun recordAppCredentialCaptchaDiagnostic(controller: BiliWebViewControll
     } else {
         Handler(Looper.getMainLooper()).post { controller.appendAppCredentialCaptchaDiagnosticLog(line) }
     }
+}
+
+private fun recordAppCredentialCaptchaPageDiagnostic(
+    controller: BiliWebViewController,
+    pageUrl: String?,
+    message: String,
+) {
+    if (!isAppCredentialCaptchaDataPage(pageUrl)) return
+    controller.setAppCredentialCaptchaDiagnosticsEnabled(true)
+    recordAppCredentialCaptchaDiagnostic(controller, message)
 }
 
 private class ToySquareSnapshotTracker {
@@ -940,6 +953,20 @@ actual fun RichBiliWebView(
                     }
                 },
                 "BiliToyAndroidActionBridge",
+            )
+            addJavascriptInterface(
+                BiliAppCredentialCaptchaDiagnosticInterface { rawEvent ->
+                    Handler(Looper.getMainLooper()).post {
+                        val safeMessage = normalizeAppCredentialCaptchaDiagnosticMessage(rawEvent)
+                            ?: return@post
+                        recordAppCredentialCaptchaPageDiagnostic(
+                            controller,
+                            activeMainFrameUrl,
+                            safeMessage,
+                        )
+                    }
+                },
+                "BiliAppCredentialCaptchaDiagnosticBridge",
             )
             webChromeClient = object : WebChromeClient() {
                 override fun onCreateWindow(
@@ -1282,9 +1309,11 @@ actual fun RichBiliWebView(
                     val squarePage = ToySquarePopupPolicy.isSquarePage(pageUrl)
                     toyActionBridgeToken = if (toyPage) java.util.UUID.randomUUID().toString() else ""
                     controller.setToyDiagnosticsEnabled(toyPage || squarePage)
-                    if (controller.appCredentialCaptchaDiagnosticsEnabled && isAppCredentialCaptchaDataPage(pageUrl)) {
-                        recordAppCredentialCaptchaDiagnostic(controller, "app-credential-captcha webview-page-start")
-                    }
+                    recordAppCredentialCaptchaPageDiagnostic(
+                        controller,
+                        pageUrl,
+                        "app-credential-captcha webview-page-start",
+                    )
                     if (toyPage || squarePage) {
                         if (!preserveSquareLaunchLog) controller.clearDiagnosticLogs()
                         pendingToySquareLaunchLog = false
@@ -1303,9 +1332,11 @@ actual fun RichBiliWebView(
 
                 override fun onPageCommitVisible(view: WebView, pageUrl: String?) {
                     updateActiveMainFrameUrl(pageUrl)
-                    if (controller.appCredentialCaptchaDiagnosticsEnabled && isAppCredentialCaptchaDataPage(pageUrl)) {
-                        recordAppCredentialCaptchaDiagnostic(controller, "app-credential-captcha webview-page-commit")
-                    }
+                    recordAppCredentialCaptchaPageDiagnostic(
+                        controller,
+                        pageUrl,
+                        "app-credential-captcha webview-page-commit",
+                    )
                     val script = bridgeScriptForPage(pageUrl, currentStartScript, toyActionBridgeToken)
                     if (!script.isNullOrBlank()) {
                         view.evaluateJavascript(script, null)
@@ -1324,9 +1355,11 @@ actual fun RichBiliWebView(
 
                 override fun onPageFinished(view: WebView, pageUrl: String?) {
                     updateActiveMainFrameUrl(pageUrl)
-                    if (controller.appCredentialCaptchaDiagnosticsEnabled && isAppCredentialCaptchaDataPage(pageUrl)) {
-                        recordAppCredentialCaptchaDiagnostic(controller, "app-credential-captcha webview-page-finished")
-                    }
+                    recordAppCredentialCaptchaPageDiagnostic(
+                        controller,
+                        pageUrl,
+                        "app-credential-captcha webview-page-finished",
+                    )
                     if (ToySquarePopupPolicy.isSquarePage(pageUrl) &&
                         pageUrl == activeMainFrameUrl && pageUrl == view.url
                     ) {
@@ -1467,6 +1500,15 @@ private class BiliToyNativeActionInterface(
     @JavascriptInterface
     fun dispatchAction(raw: String, token: String) {
         dispatch(raw, token)
+    }
+}
+
+private class BiliAppCredentialCaptchaDiagnosticInterface(
+    private val receiveEvent: (String) -> Unit,
+) {
+    @JavascriptInterface
+    fun record(event: String) {
+        receiveEvent(event)
     }
 }
 
