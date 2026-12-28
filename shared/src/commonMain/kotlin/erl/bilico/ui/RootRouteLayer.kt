@@ -65,6 +65,7 @@ import erl.bilico.feature.following.FollowingScreen
 import erl.bilico.feature.history.HistoryScreen
 import erl.bilico.feature.live.LiveRoomScreen
 import erl.bilico.feature.login.LoginScreen
+import erl.bilico.feature.login.AppCredentialLoginScreen
 import erl.bilico.feature.login.WebQrAuthorizationScreen
 import erl.bilico.feature.login.WebLoginScreen
 import erl.bilico.feature.me.WebProfileEditScreen
@@ -501,6 +502,7 @@ private fun RouteContent(
             onPendingWebQrScanHandled = onPendingWebQrScanHandled,
         )
         Route.AppLogin -> LoginScreen(container, nav, appOnly = true)
+        Route.AppCredentialLogin -> AppCredentialLoginScreen(container, nav)
         Route.WebLogin -> WebLoginScreen(container, nav)
         Route.WebProfileEdit -> WebProfileEditScreen(container, nav)
         is Route.EmoteManager -> EmoteManagerScreen(container, nav, route.url)

@@ -117,6 +117,16 @@ class BiliClient(
         }
     }
 
+    private val appCredentialAllowlistPlugin = createClientPlugin("AppCredentialAllowlist") {
+        onRequest { request, _ ->
+            val url = request.url
+            val effectivePort = if (url.port == DEFAULT_PORT) url.protocol.defaultPort else url.port
+            if (!isAllowedAppCredentialEndpoint(url.protocol.name, url.host.lowercase(), effectivePort, url.encodedPath)) {
+                error("App 凭证请求地址不受支持")
+            }
+        }
+    }
+
     val http: HttpClient = HttpClient {
         install(ContentNegotiation) { json(biliJson) }
         install(HttpTimeout) {
@@ -167,11 +177,27 @@ class BiliClient(
         }
     }
 
+    private val appCredentialHttp: HttpClient by lazy {
+        HttpClient {
+            followRedirects = false
+            install(ContentNegotiation) { json(biliJson) }
+            install(HttpTimeout) {
+                connectTimeoutMillis = 10_000
+                requestTimeoutMillis = 20_000
+                socketTimeoutMillis = 20_000
+            }
+            // App credential login and refresh must not send or persist the active BiliCO cookies.
+            install(appCredentialAllowlistPlugin)
+        }
+    }
+
     val api: BiliApi = BiliApiImpl(http)
 
     val passportApi: PassportApi by lazy { PassportApiImpl(passportHttp) }
 
     val webQrAuthApi: WebQrAuthApi by lazy { WebQrAuthApiImpl(webQrAuthHttp) }
+
+    val appCredentialApi: AppCredentialApi by lazy { AppCredentialApiImpl(appCredentialHttp) }
 
     val wbi = WbiKeyManager(context, api = { api })
     val buvid = BuvidManager(cookies = cookieStore, api = { api })

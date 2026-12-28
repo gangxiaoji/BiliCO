@@ -46,6 +46,8 @@ sealed interface Route {
     data object WebQrAuthorization : Route
     /** 专门为需要 access_key 的 App 推荐重新建立 APP 登录态。 */
     data object AppLogin : Route
+    /** 仅为网页登录二维码授权保存独立 App 凭证，不改动 BiliCO 当前登录态。 */
+    data object AppCredentialLogin : Route
     data object WebLogin : Route
     data object WebProfileEdit : Route
     data class EmoteManager(val url: String) : Route
@@ -81,7 +83,7 @@ fun Route.isPlayback(): Boolean = this is Route.Video || this is Route.Pgc || th
 
 /** 该页面上允许展示或退回右下角播放融合球（排除其他播放页及登录/聊天等独立模态页）。 */
 fun Route.supportsOrbOverlay(): Boolean = this == Route.Main || (
-    !isPlayback() && this !is Route.Chat && this !is Route.Login && this !is Route.WebQrAuthorization && this !is Route.AppLogin &&
+    !isPlayback() && this !is Route.Chat && this !is Route.Login && this !is Route.WebQrAuthorization && this !is Route.AppLogin && this !is Route.AppCredentialLogin &&
         this !is Route.WebLogin && this !is Route.WebProfileEdit &&
         this !is Route.EmoteManager && this !is Route.WebPage
     )

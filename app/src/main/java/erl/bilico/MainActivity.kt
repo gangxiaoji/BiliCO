@@ -168,7 +168,13 @@ class MainActivity : ComponentActivity() {
                                 if (pendingExternalLinkId == activeLinkId) pendingExternalLink = null
                             },
                             launchWebQrScanner = {
-                                webQrScannerLauncher.launch(Intent(this, WebQrScannerActivity::class.java))
+                                val account = container.session.account.value
+                                webQrScannerLauncher.launch(
+                                    Intent(this, WebQrScannerActivity::class.java).apply {
+                                        putExtra(WebQrScannerActivity.EXTRA_PROFILE_MID, account?.mid ?: 0L)
+                                        putExtra(WebQrScannerActivity.EXTRA_PROFILE_NAME, account?.name.orEmpty())
+                                    },
+                                )
                             },
                             pendingWebQrScan = activeQrScanValue,
                             pendingWebQrScanId = activeQrScanId,

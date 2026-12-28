@@ -1,41 +1,43 @@
 package erl.bilico.data.network
 
-/** Only the Bilibili web-login QR page is accepted; arbitrary QR URLs are never opened. */
+import erl.bilico.data.session.AppCredential
+
+/** Accepts only the two exact Bilibili web-login QR page URLs; never opens arbitrary QR links. */
 data class WebQrLoginCode private constructor(val key: String) {
     override fun toString(): String = "WebQrLoginCode(<redacted>)"
 
     companion object {
-        private const val EXPECTED_PREFIX =
-            "https://account.bilibili.com/h5/account-h5/auth/scan-web"
-        private val KEY_PATTERN = Regex("[A-Za-z0-9_-]{16,256}")
+        private const val ACCOUNT_SCAN_PREFIX = "https://account.bilibili.com/h5/account-h5/auth/scan-web"
+        private const val PASSPORT_SCAN_PREFIX = "https://passport.bilibili.com/h5-app/passport/login/scan"
+        private val KEY_PATTERN = Regex("[A-Za-z0-9_-]{32}")
 
         fun parse(rawValue: String): WebQrLoginCode {
             fun invalid(): Nothing = throw IllegalArgumentException("仅支持 B 站网页登录二维码")
 
             if (rawValue.isBlank() || rawValue != rawValue.trim() || rawValue.length > 4096) invalid()
             if (rawValue.any { it.isWhitespace() || it.code < 0x20 || it == '\\' || it == '#' }) invalid()
-            if (!rawValue.startsWith(EXPECTED_PREFIX)) invalid()
-
-            val suffix = rawValue.substring(EXPECTED_PREFIX.length)
+            val prefix = when {
+                rawValue.startsWith(ACCOUNT_SCAN_PREFIX) -> ACCOUNT_SCAN_PREFIX
+                rawValue.startsWith(PASSPORT_SCAN_PREFIX) -> PASSPORT_SCAN_PREFIX
+                else -> invalid()
+            }
+            val suffix = rawValue.substring(prefix.length)
             if (!suffix.startsWith('?') || suffix.length == 1) invalid()
 
             val queryParts = suffix.substring(1).split('&')
             if (queryParts.any { it.isEmpty() }) invalid()
-
             var qrKey: String? = null
             for (part in queryParts) {
                 val equalsAt = part.indexOf('=')
                 if (equalsAt <= 0) invalid()
                 val name = part.substring(0, equalsAt)
                 val value = part.substring(equalsAt + 1)
-                // Encoded aliases for qrcode_key are rejected rather than normalized ambiguously.
                 if (name.contains('%') || name.contains('+')) invalid()
                 if (name == "qrcode_key") {
                     if (qrKey != null) invalid()
                     qrKey = value
                 }
             }
-
             val key = qrKey ?: invalid()
             if (!KEY_PATTERN.matches(key)) invalid()
             return WebQrLoginCode(key)
@@ -43,40 +45,36 @@ data class WebQrLoginCode private constructor(val key: String) {
     }
 }
 
-/** A short-lived read-only snapshot. It is never written back to CookieStore or token storage. */
+/** Ephemeral authorization snapshot; App tokens are never copied to the active CookieStore or TV keys. */
 data class WebQrAuthCredentials(
     val accountMid: Long,
     val accountName: String,
-    val sessData: String,
+    val appAccessToken: String,
     val csrf: String,
     val buvid: String,
 ) {
-    internal val cookieHeader: String
-        get() = "SESSDATA=$sessData; bili_jct=$csrf"
-
     override fun toString(): String = "WebQrAuthCredentials(<redacted>)"
 }
 
 internal fun buildWebQrAuthCredentials(
     accountMid: Long,
     accountName: String,
-    cookies: Map<String, String>,
+    appCredential: AppCredential?,
+    buvid: String,
 ): WebQrAuthCredentials? {
-    if (accountMid <= 0L) return null
-    val sessData = cookies["SESSDATA"]?.takeIf(::isSafeCookieValue) ?: return null
-    val csrf = cookies["bili_jct"]?.takeIf(::isSafeCookieValue) ?: return null
-    val buvid = cookies["buvid3"]?.takeIf(::isSafeCookieValue).orEmpty().ifBlank { "0" }
+    if (accountMid <= 0L || appCredential == null || appCredential.accountMid != accountMid) return null
+    if (!isSafeCredentialValue(appCredential.accessToken) || !isSafeCredentialValue(appCredential.csrf)) return null
     return WebQrAuthCredentials(
         accountMid = accountMid,
         accountName = accountName.take(120),
-        sessData = sessData,
-        csrf = csrf,
-        buvid = buvid,
+        appAccessToken = appCredential.accessToken,
+        csrf = appCredential.csrf,
+        buvid = buvid.takeIf { isSafeCredentialValue(it) } ?: "0",
     )
 }
 
-private fun isSafeCookieValue(value: String): Boolean =
-    value.isNotBlank() && value.none { it == ';' || it == '\r' || it == '\n' || it.code < 0x20 }
+private fun isSafeCredentialValue(value: String): Boolean =
+    value.isNotBlank() && value.length <= 4096 && value.none { it.code < 0x20 || it == ';' || it == '\r' || it == '\n' }
 
 internal fun isAllowedWebQrAuthEndpoint(
     scheme: String,
@@ -92,8 +90,28 @@ internal fun isAllowedWebQrAuthEndpoint(
         "/x/passport-login/web/qrcode/confirm",
     )
 
+internal fun isAllowedAppCredentialEndpoint(
+    scheme: String,
+    host: String,
+    effectivePort: Int,
+    path: String,
+): Boolean = scheme == "https" &&
+    host == "passport.bilibili.com" &&
+    effectivePort == 443 &&
+    path in setOf(
+        "/x/passport-login/web/key",
+        "/x/passport-login/oauth2/login",
+        "/x/passport-login/oauth2/refresh_token",
+        "/x/passport-login/oauth2/access_token",
+        "/x/safecenter/user/info",
+        "/x/safecenter/captcha/pre",
+        "/x/safecenter/common/sms/send",
+        "/x/safecenter/login/tel/verify",
+        "/x/safecenter/user_device/verify",
+    )
+
 internal fun safeWebQrAuthErrorMessage(code: Int): String = when (code) {
     86038 -> "网页二维码已过期，请重新扫描"
-    -101 -> "当前 B 站登录状态已失效，请重新登录"
+    -101 -> "App 凭证已失效，请重新绑定"
     else -> if (code == Int.MIN_VALUE) "授权请求失败，请稍后重试" else "授权请求失败（错误码 $code）"
 }

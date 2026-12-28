@@ -76,6 +76,7 @@ import erl.bilico.ui.components.CouiPopupMenu
 import erl.bilico.ui.components.MenuEditIcon
 import erl.bilico.ui.components.MenuGridColumnsIcon
 import erl.bilico.ui.components.MenuSettingsIcon
+import erl.bilico.ui.components.MeWebQrAuthorizationIcon
 import erl.bilico.ui.components.NavDynamicFilledIcon
 import erl.bilico.ui.components.NavDynamicOutlineIcon
 import erl.bilico.ui.components.NavHomeFilledIcon
@@ -411,6 +412,14 @@ internal fun RowScope.TabActions(
         }
 
         ME_TAB_INDEX -> {
+            HighlightedIconButton(
+                onClick = { nav.push(Route.WebQrAuthorization) },
+                modifier = Modifier
+                    .couiTopAppBarActionItem()
+                    .testTag("top_me_scan"),
+            ) {
+                Icon(MeWebQrAuthorizationIcon, "扫一扫", Modifier.size(24.dp))
+            }
             MeTopBarMoreButton(nav = nav, onEditProfile = onEditProfile)
         }
     }
