@@ -600,7 +600,14 @@ internal fun appCredentialGeeTestDataUrl(challenge: AppCredentialCaptchaChalleng
     var failed=false;
     var loadTimer=null;
     var initTimer=null;
-    function diag(event){try{console.log("BILI_APPCAPTCHA_DIAG:"+event);}catch(ignore){}}
+    function diag(event){
+        var sent=false;
+        try{
+            var bridge=window.BiliAppCredentialCaptchaDiagnosticBridge;
+            if(bridge&&typeof bridge.record==="function"){bridge.record(event);sent=true;}
+        }catch(ignore){}
+        if(!sent){try{console.log("BILI_APPCAPTCHA_DIAG:"+event);}catch(ignore){}}
+    }
     function clearTimers(){if(loadTimer!==null)clearTimeout(loadTimer);if(initTimer!==null)clearTimeout(initTimer);}
     function fail(message){if(failed)return;failed=true;clearTimers();status.textContent=message;}
     diag("document-start");

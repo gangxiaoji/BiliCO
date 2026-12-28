@@ -116,6 +116,7 @@ class AppCredentialProtocolTest {
         assertContains(dataUrl, "onError")
         assertContains(dataUrl, "onClose")
         assertContains(dataUrl, "BILI_APPCAPTCHA_DIAG")
+        assertContains(dataUrl, "BiliAppCredentialCaptchaDiagnosticBridge")
         assertContains(dataUrl, "script-load-start")
         assertContains(dataUrl, "init-callback")
         assertContains(dataUrl, "callback-timeout")
