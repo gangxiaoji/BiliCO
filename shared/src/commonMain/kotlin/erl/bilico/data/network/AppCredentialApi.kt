@@ -612,7 +612,32 @@ internal fun appCredentialGeeTestDataUrl(challenge: AppCredentialCaptchaChalleng
     function fail(message){if(failed)return;failed=true;clearTimers();status.textContent=message;}
     diag("document-start");
     if(pageLoaded){diag("page-load-already-complete");}
-    window.addEventListener("error",function(){diag("window-error");});
+    function safeErrorType(event){
+        var name=event&&event.error&&event.error.name;
+        if(name==="TypeError")return "typeerror";
+        if(name==="ReferenceError")return "referenceerror";
+        if(name==="SyntaxError")return "syntaxerror";
+        if(name==="SecurityError")return "securityerror";
+        if(name==="NetworkError")return "networkerror";
+        return event&&event.error?"other":"unknown";
+    }
+    function safeErrorSource(filename){
+        if(typeof filename!=="string"||!filename)return "unknown";
+        if(filename.toLowerCase().indexOf("data:text/html;charset=utf-8,")===0)return "captcha-page";
+        try{
+            var host=new URL(filename).hostname.toLowerCase();
+            if(host==="static.geetest.com")return "static-geetest";
+            if(host==="geetest.com"||host.endsWith(".geetest.com"))return "geetest";
+            if(host==="geevisit.com"||host.endsWith(".geevisit.com"))return "geevisit";
+            if(host==="gsensebot.com"||host.endsWith(".gsensebot.com"))return "gsensebot";
+        }catch(ignore){}
+        return "other";
+    }
+    window.addEventListener("error",function(event){
+        diag("window-error");
+        diag("window-error-type-"+safeErrorType(event));
+        diag("window-error-source-"+safeErrorSource(event&&event.filename));
+    });
     window.addEventListener("unhandledrejection",function(){diag("promise-rejection");});
     function initialize(){
         if(initialized||ready||failed||!scriptLoaded||!pageLoaded)return;

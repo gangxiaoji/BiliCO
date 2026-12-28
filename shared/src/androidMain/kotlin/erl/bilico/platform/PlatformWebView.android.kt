@@ -64,6 +64,12 @@ private val BILI_APP_CREDENTIAL_CAPTCHA_DIAGNOSTIC_EVENTS = setOf(
     "completion-sent", "on-ready", "verify-call", "verify-error", "init-throw",
     "startup-timeout-script", "startup-timeout-page", "startup-timeout-initialize",
     "callback-timeout", "ready-timeout", "window-error", "promise-rejection",
+    "window-error-type-typeerror", "window-error-type-referenceerror",
+    "window-error-type-syntaxerror", "window-error-type-securityerror",
+    "window-error-type-networkerror", "window-error-type-unknown", "window-error-type-other",
+    "window-error-source-captcha-page", "window-error-source-static-geetest",
+    "window-error-source-geetest", "window-error-source-geevisit",
+    "window-error-source-gsensebot", "window-error-source-unknown", "window-error-source-other",
 )
 private val BILI_TOY_DIAGNOSTIC_HOSTS = setOf(
     "www.bilibili.com",
