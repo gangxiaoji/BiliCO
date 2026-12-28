@@ -1,0 +1,95 @@
+package erl.bilico.data.network
+
+import erl.bilico.platform.md5Hex
+import io.ktor.http.Parameters
+import io.ktor.http.formUrlEncode
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+class AppCredentialProtocolTest {
+    @Test
+    fun phonePassportSignatureUsesNormalAndroidKeyAndSecondsTimestamp() {
+        val signed = AppSignUtils.signForAndroidPhonePassportAt(
+            mapOf(
+                "username" to "alice+example",
+                "dt" to "nonce+/",
+            ),
+            timestampSeconds = 1_700_000_000L,
+        )
+
+        assertEquals(AppSignUtils.ANDROID_APP_KEY, signed["appkey"])
+        assertEquals("1700000000", signed["ts"])
+        assertEquals("nonce+/", signed["dt"])
+        val canonical = listOf(
+            "appkey=${AppSignUtils.ANDROID_APP_KEY}",
+            "dt=nonce%2B%2F",
+            "ts=1700000000",
+            "username=alice%2Bexample",
+        ).joinToString("&")
+        assertEquals(md5Hex(canonical + "560c52ccd288fed045859ed18bffd973"), signed["sign"])
+
+        val qr = AppSignUtils.signForAndroidQrLogin(mapOf("username" to "alice+example"))
+        assertEquals("783bbb7264451d82", qr["appkey"])
+        assertNotEquals(signed["sign"], qr["sign"])
+    }
+
+    @Test
+    fun passwordLoginSeparatesBuvidFromPassportDeviceIdentifiers() {
+        val buvid = "buvid3_1234567890ABCDEFG"
+        val deviceId = "0123456789abcdef0123456789abcdef00"
+        val params = buildAppCredentialPasswordLoginParameters(
+            buvid = buvid,
+            deviceId = deviceId,
+            encryptedPassword = "rsa+password/encoded=",
+            encryptedDeviceNonce = "nonce+/=",
+            username = "alice+example",
+        )
+
+        assertEquals("9210300", params["build"])
+        assertEquals("android", params["mobi_app"])
+        assertEquals(buvid, params["buvid"])
+        assertEquals(buvid, params["local_id"])
+        assertEquals(deviceId, params["bili_local_id"])
+        assertEquals(deviceId, params["device_id"])
+        assertNotEquals(buvid, params["device_id"])
+        assertEquals("phone", params["device"])
+        assertEquals("Android15android", params["device_platform"])
+        assertEquals(AppSignUtils.percentEncode("nonce+/="), params["dt"])
+        assertEquals(AppSignUtils.percentEncode("bilibili://pegasus/promo"), params["from_url"])
+        assertFalse(params.containsKey("actionKey"))
+        assertFalse(params.containsKey("login_session_id"))
+    }
+
+    @Test
+    fun deviceNonceAndFromUrlRemainPreEncodedUntilFormEncoding() {
+        val params = buildAppCredentialPasswordLoginParameters(
+            buvid = "buvid3_1234567890ABCDEFG",
+            deviceId = "0123456789abcdef0123456789abcdef00",
+            encryptedPassword = "encrypted",
+            encryptedDeviceNonce = "nonce+/=",
+            username = "alice",
+        )
+        val encodedForm = Parameters.build {
+            append("dt", params.getValue("dt"))
+            append("from_url", params.getValue("from_url"))
+        }.formUrlEncode()
+
+        assertContains(encodedForm, "dt=nonce%252B%252F%253D")
+        assertContains(encodedForm, "from_url=bilibili%253A%252F%252Fpegasus%252Fpromo")
+    }
+
+    @Test
+    fun serverErrorReportsWhichLoginStageFailedWithoutEchoingInputs() {
+        val message = safeAppCredentialAuthError(-400, AppCredentialAuthStage.PASSWORD_LOGIN)
+
+        assertContains(message, "密码登录")
+        assertContains(message, "-400")
+        assertFalse(message.contains("alice"))
+        assertContains(safeAppCredentialAuthError(-22004), "重新登录 BiliCO")
+        assertTrue(message.startsWith("密码登录阶段失败："))
+    }
+}

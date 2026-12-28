@@ -2,6 +2,7 @@ package erl.bilico.data.network
 
 import erl.bilico.data.session.AppCredential
 import erl.bilico.platform.currentTimeMillis
+import erl.bilico.platform.md5Hex
 import erl.bilico.platform.randomUuid
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -25,14 +26,15 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
 private const val APP_CREDENTIAL_PASSPORT_BASE = "https://passport.bilibili.com"
-private const val APP_CREDENTIAL_BUILD = "8430300"
+private const val APP_CREDENTIAL_BUILD = "9210300"
 private const val LOGIN_SMS_UNAVAILABLE = -22001
 private const val DEVICE_SMS_UNAVAILABLE = -22002
 private const val DEVICE_CHALLENGE_UNSUPPORTED = -22003
-private const val APP_CREDENTIAL_STATISTICS = "{\"appId\":1,\"platform\":3,\"version\":\"8.43.0\",\"abtest\":\"\"}"
+private const val BUVID_UNAVAILABLE = -22004
+private const val APP_CREDENTIAL_STATISTICS = "{\"appId\":1,\"platform\":3,\"version\":\"9.21.0\",\"abtest\":\"\"}"
 private const val APP_CREDENTIAL_USER_AGENT =
-    "Mozilla/5.0 BiliDroid/8.43.0 (bbcallen@gmail.com) os/android model/android " +
-        "mobi_app/android build/8430300 channel/master osVer/15 network/2"
+    "Mozilla/5.0 BiliDroid/9.21.0 (bbcallen@gmail.com) os/android model/android " +
+        "mobi_app/android build/9210300 channel/master innerVer/9210300 osVer/15 network/2"
 
 /** Ephemeral state only; never persisted and intentionally redacted from toString(). */
 data class AppCredentialLoginChallenge internal constructor(
@@ -88,83 +90,83 @@ interface AppCredentialApi {
     suspend fun refresh(credential: AppCredential, buvid: String): AppCredential
 }
 
-class AppCredentialAuthException(val code: Int) : Exception(safeAppCredentialAuthError(code))
+internal enum class AppCredentialAuthStage(val label: String) {
+    PASSPORT_KEY("获取登录密钥"),
+    PASSWORD_LOGIN("密码登录"),
+    RISK_INFO("查询登录验证"),
+    SMS_CAPTCHA("准备短信图形验证"),
+    SMS_SEND("发送安全短信"),
+    SMS_VERIFY("核验手机号"),
+    TOKEN_EXCHANGE("换取 App 凭证"),
+    TOKEN_REFRESH("刷新 App 凭证"),
+}
+
+internal class AppCredentialAuthException(
+    val code: Int,
+    stage: AppCredentialAuthStage? = null,
+) : Exception(safeAppCredentialAuthError(code, stage))
 
 internal class AppCredentialApiImpl(
     private val http: HttpClient,
 ) : AppCredentialApi {
+    private val passportDeviceId by lazy { createAppCredentialDeviceId() }
+
     override suspend fun loginWithPassword(username: String, password: String, buvid: String): AppCredential {
         val cleanUsername = username.trim()
         require(cleanUsername.isNotEmpty() && cleanUsername.length <= 256)
         require(password.isNotEmpty() && password.length <= 256)
-        val device = safeDeviceId(buvid)
-        val keyParams = AppSignUtils.signForAndroidQrLogin(
-            mapOf(
-                "build" to APP_CREDENTIAL_BUILD,
-                "disable_rcmd" to "0",
-                "local_id" to device,
-                "mobi_app" to "android",
-                "platform" to "android",
-            ),
-        )
+        val activeBuvid = requireSafeBuvid(buvid)
+        val deviceId = passportDeviceId
         val keyResponse = http.get("$APP_CREDENTIAL_PASSPORT_BASE/x/passport-login/web/key") {
-            keyParams.forEach { (key, value) -> parameter(key, value) }
-            appHeaders(device)
+            appHeaders(activeBuvid)
         }
-        ensureSafeResponse(keyResponse, "/x/passport-login/web/key")
+        ensureSafeResponse(keyResponse, "/x/passport-login/web/key", AppCredentialAuthStage.PASSPORT_KEY)
         val keyBody = keyResponse.body<JsonObject>()
-        if (keyBody.intValue("code") != 0) throw AppCredentialAuthException(keyBody.intValue("code"))
-        val keyData = keyBody.objectValue("data") ?: throw AppCredentialAuthException(Int.MIN_VALUE)
-        val rsaKey = keyData.stringValue("key") ?: throw AppCredentialAuthException(Int.MIN_VALUE)
-        val salt = keyData.stringValue("hash") ?: throw AppCredentialAuthException(Int.MIN_VALUE)
+        if (keyBody.intValue("code") != 0) {
+            throw AppCredentialAuthException(keyBody.intValue("code"), AppCredentialAuthStage.PASSPORT_KEY)
+        }
+        val keyData = keyBody.objectValue("data")
+            ?: throw AppCredentialAuthException(Int.MIN_VALUE, AppCredentialAuthStage.PASSPORT_KEY)
+        val rsaKey = keyData.stringValue("key")
+            ?: throw AppCredentialAuthException(Int.MIN_VALUE, AppCredentialAuthStage.PASSPORT_KEY)
+        val salt = keyData.stringValue("hash")
+            ?: throw AppCredentialAuthException(Int.MIN_VALUE, AppCredentialAuthStage.PASSPORT_KEY)
         val encryptedPassword = encryptBiliAppPassword(rsaKey, salt, password)
         val encryptedDeviceNonce = encryptBiliAppPassword(rsaKey, "", randomNonce())
-        val loginParams = AppSignUtils.signForAndroidQrLogin(
-            mapOf(
-                "actionKey" to "appkey",
-                "bili_local_id" to device,
-                "build" to APP_CREDENTIAL_BUILD,
-                "buvid" to device,
-                "c_locale" to "zh_CN",
-                "channel" to "master",
-                "device" to "phone",
-                "device_id" to device,
-                "device_name" to "android",
-                "device_platform" to "Android",
-                "disable_rcmd" to "0",
-                "dt" to encryptedDeviceNonce,
-                "from_pv" to "main.homepage.avatar-nologin.all.click",
-                "from_url" to "bilibili://pegasus/promo",
-                "local_id" to device,
-                "mobi_app" to "android",
-                "password" to encryptedPassword,
-                "permission" to "ALL",
-                "platform" to "android",
-                "s_locale" to "zh_CN",
-                "statistics" to APP_CREDENTIAL_STATISTICS,
-                "username" to cleanUsername,
+        val loginParams = AppSignUtils.signForAndroidPhonePassport(
+            buildAppCredentialPasswordLoginParameters(
+                buvid = activeBuvid,
+                deviceId = deviceId,
+                encryptedPassword = encryptedPassword,
+                encryptedDeviceNonce = encryptedDeviceNonce,
+                username = cleanUsername,
             ),
         )
-        val loginResponse = submit("/x/passport-login/oauth2/login", loginParams, device)
+        val loginResponse = submit(
+            "/x/passport-login/oauth2/login",
+            loginParams,
+            activeBuvid,
+            stage = AppCredentialAuthStage.PASSWORD_LOGIN,
+        )
         val loginBody = loginResponse.body<JsonObject>()
         val loginCode = loginBody.intValue("code")
-        if (loginCode != 0) throw AppCredentialAuthException(loginCode)
-        val data = loginBody.objectValue("data") ?: throw AppCredentialAuthException(Int.MIN_VALUE)
+        if (loginCode != 0) throw AppCredentialAuthException(loginCode, AppCredentialAuthStage.PASSWORD_LOGIN)
+        val data = loginBody.objectValue("data")
+            ?: throw AppCredentialAuthException(Int.MIN_VALUE, AppCredentialAuthStage.PASSWORD_LOGIN)
         val status = data.intValue("status")
         if (status == 2 || status == 3) {
             try {
                 val challenge = parseAppCredentialRiskChallenge(status, data)
-                val infoParams = AppSignUtils.signForAndroidQrLogin(
-                    commonParams() + ("tmp_code" to challenge.tmpCode),
-                )
                 val infoResponse = http.get("$APP_CREDENTIAL_PASSPORT_BASE/x/safecenter/user/info") {
-                    infoParams.forEach { (key, value) -> parameter(key, value) }
-                    appHeaders(device)
+                    parameter("tmp_code", challenge.tmpCode)
+                    appHeaders(activeBuvid)
                     header(HttpHeaders.Referrer, challenge.riskUrl)
                 }
-                ensureSafeResponse(infoResponse, "/x/safecenter/user/info")
+                ensureSafeResponse(infoResponse, "/x/safecenter/user/info", AppCredentialAuthStage.RISK_INFO)
                 val infoBody = infoResponse.body<JsonObject>()
-                if (infoBody.intValue("code") != 0) throw AppCredentialAuthException(infoBody.intValue("code"))
+                if (infoBody.intValue("code") != 0) {
+                    throw AppCredentialAuthException(infoBody.intValue("code"), AppCredentialAuthStage.RISK_INFO)
+                }
                 val accountInfo = infoBody.objectValue("data")?.objectValue("account_info")
                     ?: throw AppCredentialAuthException(Int.MIN_VALUE)
                 val phoneVerified = accountInfo.stringValue("tel_verify") == "true"
@@ -190,11 +192,18 @@ internal class AppCredentialApiImpl(
         return credentialFromLoginData(data)
     }
 
+    @Suppress("UNUSED_PARAMETER")
     override suspend fun prepareSmsCaptcha(buvid: String): AppCredentialCaptchaChallenge {
-        val device = safeDeviceId(buvid)
-        val response = submit("/x/safecenter/captcha/pre", AppSignUtils.signForAndroidQrLogin(commonParams()), device)
+        val response = submit(
+            "/x/safecenter/captcha/pre",
+            emptyMap(),
+            includeAppHeaders = false,
+            stage = AppCredentialAuthStage.SMS_CAPTCHA,
+        )
         val body = response.body<JsonObject>()
-        if (body.intValue("code") != 0) throw AppCredentialAuthException(body.intValue("code"))
+        if (body.intValue("code") != 0) {
+            throw AppCredentialAuthException(body.intValue("code"), AppCredentialAuthStage.SMS_CAPTCHA)
+        }
         val data = body.objectValue("data") ?: throw AppCredentialAuthException(Int.MIN_VALUE)
         val gt = data.stringValue("gee_gt")?.takeIf { it.matches(GEETEST_ID) }
             ?: throw AppCredentialAuthException(Int.MIN_VALUE)
@@ -215,9 +224,9 @@ internal class AppCredentialApiImpl(
             proof.challenge.startsWith(captcha.challenge) && proof.challenge.matches(GEETEST_ID) &&
                 proof.validate.matches(GEETEST_PROOF) && proof.seccode.matches(GEETEST_SECCODE),
         )
-        val device = safeDeviceId(buvid)
-        val params = AppSignUtils.signForAndroidQrLogin(
-            commonParams() + mapOf(
+        val activeBuvid = requireSafeBuvid(buvid)
+        val params = AppSignUtils.signForAndroidPhonePassport(
+            mapOf(
                 "gee_challenge" to captcha.challenge,
                 "gee_seccode" to proof.seccode,
                 "gee_validate" to proof.validate,
@@ -226,9 +235,17 @@ internal class AppCredentialApiImpl(
                 "tmp_code" to challenge.tmpCode,
             ),
         )
-        val response = submit("/x/safecenter/common/sms/send", params, device, challenge.riskUrl)
+        val response = submit(
+            "/x/safecenter/common/sms/send",
+            params,
+            activeBuvid,
+            challenge.riskUrl,
+            AppCredentialAuthStage.SMS_SEND,
+        )
         val body = response.body<JsonObject>()
-        if (body.intValue("code") != 0) throw AppCredentialAuthException(body.intValue("code"))
+        if (body.intValue("code") != 0) {
+            throw AppCredentialAuthException(body.intValue("code"), AppCredentialAuthStage.SMS_SEND)
+        }
         val key = body.objectValue("data")?.stringValue("captcha_key")?.takeIf(::isSafeSecretField)
             ?: throw AppCredentialAuthException(Int.MIN_VALUE)
         return AppCredentialPendingSms(challenge.maskedPhone, challenge, key)
@@ -242,12 +259,11 @@ internal class AppCredentialApiImpl(
         val cleanCode = code.trim()
         require(cleanCode.matches(SMS_CODE))
         val challenge = pending.challenge
-        val device = safeDeviceId(buvid)
-        val params = AppSignUtils.signForAndroidQrLogin(
-            commonParams() + mapOf(
+        val activeBuvid = requireSafeBuvid(buvid)
+        val params = AppSignUtils.signForAndroidPhonePassport(
+            mapOf(
                 "captcha_key" to pending.captchaKey,
                 "code" to cleanCode,
-                "disable_rcmd" to "0",
                 "tmp_code" to challenge.tmpCode,
             ) + if (challenge.status == 2) {
                 mapOf(
@@ -264,59 +280,73 @@ internal class AppCredentialApiImpl(
         } else {
             "/x/safecenter/user_device/verify"
         }
-        val verifyResponse = submit(verifyPath, params, device, challenge.riskUrl)
+        val verifyResponse = submit(
+            verifyPath,
+            params,
+            activeBuvid,
+            challenge.riskUrl,
+            AppCredentialAuthStage.SMS_VERIFY,
+        )
         val verifyBody = verifyResponse.body<JsonObject>()
-        if (verifyBody.intValue("code") != 0) throw AppCredentialAuthException(verifyBody.intValue("code"))
+        if (verifyBody.intValue("code") != 0) {
+            throw AppCredentialAuthException(verifyBody.intValue("code"), AppCredentialAuthStage.SMS_VERIFY)
+        }
         val authCode = verifyBody.objectValue("data")?.stringValue("code")?.takeIf(::isSafeSecretField)
             ?: throw AppCredentialAuthException(Int.MIN_VALUE)
-        val tokenParams = AppSignUtils.signForAndroidQrLogin(
-            mapOf(
-                "build" to APP_CREDENTIAL_BUILD,
-                "buvid" to device,
+        val tokenParams = AppSignUtils.signForAndroidPhonePassport(
+            passportParams(activeBuvid) + mapOf(
                 "code" to authCode,
-                "disable_rcmd" to "0",
                 "grant_type" to "authorization_code",
-                "local_id" to device,
-                "mobi_app" to "android",
-                "platform" to "android",
             ),
         )
-        val tokenResponse = submit("/x/passport-login/oauth2/access_token", tokenParams, device)
+        val tokenResponse = submit(
+            "/x/passport-login/oauth2/access_token",
+            tokenParams,
+            activeBuvid,
+            stage = AppCredentialAuthStage.TOKEN_EXCHANGE,
+        )
         val tokenBody = tokenResponse.body<JsonObject>()
-        if (tokenBody.intValue("code") != 0) throw AppCredentialAuthException(tokenBody.intValue("code"))
-        val tokenData = tokenBody.objectValue("data") ?: throw AppCredentialAuthException(Int.MIN_VALUE)
+        if (tokenBody.intValue("code") != 0) {
+            throw AppCredentialAuthException(tokenBody.intValue("code"), AppCredentialAuthStage.TOKEN_EXCHANGE)
+        }
+        val tokenData = tokenBody.objectValue("data")
+            ?: throw AppCredentialAuthException(Int.MIN_VALUE, AppCredentialAuthStage.TOKEN_EXCHANGE)
         return credentialFromLoginData(tokenData)
     }
 
     override suspend fun refresh(credential: AppCredential, buvid: String): AppCredential {
-        val device = safeDeviceId(buvid)
-        val params = AppSignUtils.signForAndroidQrLogin(
-            mapOf(
+        val activeBuvid = requireSafeBuvid(buvid)
+        val deviceId = passportDeviceId
+        val params = AppSignUtils.signForAndroidPhonePassport(
+            passportParams(activeBuvid) + mapOf(
                 "access_key" to credential.accessToken,
                 "access_token" to credential.accessToken,
-                "build" to APP_CREDENTIAL_BUILD,
-                "buvid" to device,
-                "c_locale" to "zh-Hans_CN",
+                "bili_local_id" to deviceId,
+                "c_locale" to "zh_CN",
                 "channel" to "master",
                 "device" to "phone",
-                "device_id" to device,
+                "device_id" to deviceId,
                 "device_name" to "android",
-                "device_platform" to "Android",
-                "disable_rcmd" to "0",
+                "device_platform" to "Android15android",
                 "from_access_key" to credential.accessToken,
                 "grant_type" to "refresh_token",
-                "local_id" to device,
-                "mobi_app" to "android",
-                "platform" to "android",
                 "refresh_token" to credential.refreshToken,
-                "s_locale" to "zh-Hans_CN",
+                "s_locale" to "zh_CN",
                 "statistics" to APP_CREDENTIAL_STATISTICS,
             ),
         )
-        val response = submit("/x/passport-login/oauth2/refresh_token", params, device)
+        val response = submit(
+            "/x/passport-login/oauth2/refresh_token",
+            params,
+            activeBuvid,
+            stage = AppCredentialAuthStage.TOKEN_REFRESH,
+        )
         val body = response.body<JsonObject>()
-        if (body.intValue("code") != 0) throw AppCredentialAuthException(body.intValue("code"))
-        val data = body.objectValue("data") ?: throw AppCredentialAuthException(Int.MIN_VALUE)
+        if (body.intValue("code") != 0) {
+            throw AppCredentialAuthException(body.intValue("code"), AppCredentialAuthStage.TOKEN_REFRESH)
+        }
+        val data = body.objectValue("data")
+            ?: throw AppCredentialAuthException(Int.MIN_VALUE, AppCredentialAuthStage.TOKEN_REFRESH)
         val tokenInfo = data.objectValue("token_info") ?: data
         val access = tokenInfo.stringValue("access_token") ?: throw AppCredentialAuthException(Int.MIN_VALUE)
         val refresh = tokenInfo.stringValue("refresh_token") ?: throw AppCredentialAuthException(Int.MIN_VALUE)
@@ -333,17 +363,19 @@ internal class AppCredentialApiImpl(
     private suspend fun submit(
         path: String,
         params: Map<String, String>,
-        device: String,
+        buvid: String? = null,
         referer: String? = null,
+        stage: AppCredentialAuthStage? = null,
+        includeAppHeaders: Boolean = true,
     ): HttpResponse {
         val response = http.submitForm(
             url = "$APP_CREDENTIAL_PASSPORT_BASE$path",
             formParameters = Parameters.build { params.forEach { (key, value) -> append(key, value) } },
         ) {
-            appHeaders(device)
+            if (includeAppHeaders) appHeaders(requireSafeBuvid(buvid.orEmpty()))
             referer?.let { header(HttpHeaders.Referrer, it) }
         }
-        ensureSafeResponse(response, path)
+        ensureSafeResponse(response, path, stage)
         return response
     }
 
@@ -377,8 +409,8 @@ internal class AppCredentialApiImpl(
         )
     }
 
-    private fun HttpRequestBuilder.appHeaders(deviceId: String) {
-        header("buvid", deviceId)
+    private fun HttpRequestBuilder.appHeaders(buvid: String) {
+        header("buvid", buvid)
         header("env", "prod")
         header("app-key", "android64")
         header(HttpHeaders.UserAgent, APP_CREDENTIAL_USER_AGENT)
@@ -386,26 +418,66 @@ internal class AppCredentialApiImpl(
         header(HttpHeaders.ContentType, "application/x-www-form-urlencoded; charset=utf-8")
     }
 
-    private fun commonParams(): Map<String, String> = mapOf(
+    private fun passportParams(buvid: String): Map<String, String> = mapOf(
         "build" to APP_CREDENTIAL_BUILD,
+        "buvid" to buvid,
         "disable_rcmd" to "0",
+        "local_id" to buvid,
         "mobi_app" to "android",
         "platform" to "android",
-        "statistics" to APP_CREDENTIAL_STATISTICS,
     )
 
-    private fun ensureSafeResponse(response: HttpResponse, expectedPath: String) {
+    private fun ensureSafeResponse(
+        response: HttpResponse,
+        expectedPath: String,
+        stage: AppCredentialAuthStage? = null,
+    ) {
         val url = response.request.url
         val effectivePort = if (url.port == DEFAULT_PORT) url.protocol.defaultPort else url.port
         if (
             url.protocol.name != "https" || url.host.lowercase() != "passport.bilibili.com" ||
             effectivePort != 443 || url.encodedPath != expectedPath || !response.status.isSuccess()
-        ) throw AppCredentialAuthException(Int.MIN_VALUE)
+        ) throw AppCredentialAuthException(Int.MIN_VALUE, stage)
     }
 
-    private fun safeDeviceId(value: String): String = value
-        .takeIf { it.length in 16..128 && it.none { ch -> ch.code < 0x20 || ch == ';' || ch == '\r' || ch == '\n' } }
-        ?: "0"
+    private fun requireSafeBuvid(value: String): String = value
+        .takeIf { BUVID_PATTERN.matches(it) }
+        ?: throw AppCredentialAuthException(BUVID_UNAVAILABLE)
+
+    private fun createAppCredentialDeviceId(): String {
+        val epochSeconds = currentTimeMillis() / 1000L
+        val days = epochSeconds / 86_400L
+        val z = days + 719_468L
+        val era = z / 146_097L
+        val dayOfEra = z - era * 146_097L
+        val yearOfEra = (dayOfEra - dayOfEra / 1_460L + dayOfEra / 36_524L - dayOfEra / 146_096L) / 365L
+        var year = (yearOfEra + era * 400L).toInt()
+        val dayOfYear = dayOfEra - (365L * yearOfEra + yearOfEra / 4L - yearOfEra / 100L)
+        val monthPrime = (5L * dayOfYear + 2L) / 153L
+        val day = (dayOfYear - (153L * monthPrime + 2L) / 5L + 1L).toInt()
+        val month = (monthPrime + if (monthPrime < 10L) 3L else -9L).toInt()
+        year += if (month <= 2) 1 else 0
+        val secondsOfDay = (epochSeconds % 86_400L).toInt()
+        val hour = secondsOfDay / 3_600
+        val minute = (secondsOfDay % 3_600) / 60
+        val second = secondsOfDay % 60
+        fun bcd(value: Int): Byte = (((value / 10) shl 4) or (value % 10)).toByte()
+
+        val bytes = ByteArray(31)
+        var offset = 0
+        fun appendRandomBytes(count: Int) {
+            val hex = randomUuid().replace("-", "")
+            repeat(count) { index ->
+                bytes[offset++] = hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+            }
+        }
+        appendRandomBytes(16)
+        listOf(year / 100, year % 100, month, day, hour, minute, second).forEach { bytes[offset++] = bcd(it) }
+        appendRandomBytes(8)
+        val digest = md5Hex(bytes)
+        val checksum = bytes.sumOf { it.toInt() and 0xff } and 0xff
+        return digest + checksum.toString(16).padStart(2, '0')
+    }
 
     private fun randomNonce(): String = randomUuid().replace("-", "").take(16)
 
@@ -417,11 +489,45 @@ internal class AppCredentialApiImpl(
 
     private companion object {
         const val DEFAULT_TOKEN_LIFETIME_SECONDS = 15_552_000L
+        val BUVID_PATTERN = Regex("[A-Za-z0-9_-]{16,128}")
         val GEETEST_ID = Regex("[A-Za-z0-9_-]{16,128}")
         val GEETEST_PROOF = Regex("[A-Za-z0-9_.=|+-]{16,512}")
         val GEETEST_SECCODE = Regex("[A-Za-z0-9_.=|+-]{16,512}")
         val SMS_CODE = Regex("[0-9]{4,12}")
     }
+}
+
+internal fun buildAppCredentialPasswordLoginParameters(
+    buvid: String,
+    deviceId: String,
+    encryptedPassword: String,
+    encryptedDeviceNonce: String,
+    username: String,
+): Map<String, String> {
+    require(deviceId != buvid)
+    return mapOf(
+        "bili_local_id" to deviceId,
+        "build" to APP_CREDENTIAL_BUILD,
+        "buvid" to buvid,
+        "c_locale" to "zh_CN",
+        "channel" to "master",
+        "device" to "phone",
+        "device_id" to deviceId,
+        "device_name" to "android",
+        "device_platform" to "Android15android",
+        "disable_rcmd" to "0",
+        "dt" to AppSignUtils.percentEncode(encryptedDeviceNonce),
+        "from_pv" to "main.homepage.avatar-nologin.all.click",
+        "from_url" to AppSignUtils.percentEncode("bilibili://pegasus/promo"),
+        "local_id" to buvid,
+        "mobi_app" to "android",
+        "password" to encryptedPassword,
+        "permission" to "ALL",
+        "platform" to "android",
+        "s_locale" to "zh_CN",
+        "statistics" to APP_CREDENTIAL_STATISTICS,
+        "username" to username,
+    )
 }
 
 internal fun parseAppCredentialRiskChallenge(status: Int, data: JsonObject): AppCredentialLoginChallenge {
@@ -499,13 +605,24 @@ private fun percentEncodeDataUrl(value: String): String {
     }
 }
 
-internal fun safeAppCredentialAuthError(code: Int): String = when (code) {
-    -105 -> "B 站要求图形验证；本次绑定未完成，也未保存凭证。"
-    LOGIN_SMS_UNAVAILABLE -> "B 站要求手机号验证，但当前账号未提供可用的短信验证方式。请先在 B 站账号安全中心完成验证，再回到此处重试；凭证未保存。"
-    DEVICE_SMS_UNAVAILABLE -> "B 站要求设备验证，但当前账号未提供可用的短信验证方式。请先在 B 站账号安全中心完成设备验证，再回到此处重试；凭证未保存。"
-    DEVICE_CHALLENGE_UNSUPPORTED -> "B 站要求无法在此流程中安全完成的设备验证。请在 B 站官方客户端或网页登录完成设备验证，再回到此处重新绑定；凭证未保存。"
-    -101 -> "App 凭证已失效，请重新绑定。"
-    else -> if (code == Int.MIN_VALUE) "App 凭证请求失败，请检查网络或稍后重试。" else "App 登录或验证失败（错误码 $code）"
+internal fun safeAppCredentialAuthError(
+    code: Int,
+    stage: AppCredentialAuthStage? = null,
+): String {
+    val message = when (code) {
+        -105 -> "B 站要求图形验证；本次绑定未完成，也未保存凭证。"
+        LOGIN_SMS_UNAVAILABLE -> "B 站要求手机号验证，但当前账号未提供可用的短信验证方式。请先在 B 站账号安全中心完成验证，再回到此处重试；凭证未保存。"
+        DEVICE_SMS_UNAVAILABLE -> "B 站要求设备验证，但当前账号未提供可用的短信验证方式。请先在 B 站账号安全中心完成设备验证，再回到此处重试；凭证未保存。"
+        DEVICE_CHALLENGE_UNSUPPORTED -> "B 站要求无法在此流程中安全完成的设备验证。请在 B 站官方客户端或网页登录完成设备验证，再回到此处重新绑定；凭证未保存。"
+        BUVID_UNAVAILABLE -> "未取得有效的当前会话设备标识，请重新登录 BiliCO 后重试；凭证未保存。"
+        -101 -> "App 凭证已失效，请重新绑定。"
+        else -> if (code == Int.MIN_VALUE) {
+            "App 凭证请求失败，请检查网络或稍后重试。"
+        } else {
+            "App 登录或验证失败（错误码 $code）"
+        }
+    }
+    return stage?.let { "${it.label}阶段失败：$message" } ?: message
 }
 
 private fun JsonObject.intValue(name: String): Int = (this[name] as? JsonPrimitive)?.intOrNull ?: Int.MIN_VALUE
