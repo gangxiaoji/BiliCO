@@ -156,7 +156,7 @@ class WebQrScannerActivity : ComponentActivity() {
             setBackgroundColor(0x99000000.toInt())
             visibility = View.GONE
         }
-        root.addView(
+        rootView.addView(
             statusText,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
