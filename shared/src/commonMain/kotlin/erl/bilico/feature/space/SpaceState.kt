@@ -163,3 +163,8 @@ internal fun shouldShowSpaceLastPlayedCapsule(
     val targetListIndex = targetVideoIndex + headerItemCount
     return targetListIndex !in visibleItemIndices
 }
+
+internal fun shouldRouteUnconsumedSpaceScrollToHeader(
+    activePage: Boolean,
+    availableY: Float,
+): Boolean = activePage && availableY.isFinite() && kotlin.math.abs(availableY) > 0.5f

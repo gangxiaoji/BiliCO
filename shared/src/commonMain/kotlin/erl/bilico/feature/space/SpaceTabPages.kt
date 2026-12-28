@@ -3,9 +3,6 @@
 package erl.bilico.feature.space
 
 import erl.bilico.platform.showToast
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,11 +25,15 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import erl.bilico.platform.LocalPlatformContext
 import erl.bilico.platform.rememberHorizontalSafePadding
 import erl.bilico.platform.rememberSingleColumnHorizontalPadding
@@ -56,6 +57,31 @@ import erl.bilico.ui.components.navBottomPadding
 import io.github.suqi8.coui.kmp.basic.BindScrollToTop
 import io.github.suqi8.coui.kmp.utils.scrollEndHaptic
 import kotlinx.coroutines.flow.distinctUntilChanged
+
+@Composable
+private fun rememberSpaceHeaderFallbackScrollConnection(
+    active: Boolean,
+    onHeaderDrag: (Float) -> Unit,
+): NestedScrollConnection {
+    val latestOnHeaderDrag = rememberUpdatedState(onHeaderDrag)
+    return remember(active) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (source == NestedScrollSource.UserInput &&
+                    shouldRouteUnconsumedSpaceScrollToHeader(active, available.y)
+                ) {
+                    latestOnHeaderDrag.value(available.y)
+                    return Offset(x = 0f, y = available.y)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+}
 
 @Composable
 internal fun SpaceTabPage(
@@ -626,20 +652,10 @@ private fun SpaceListPage(
                 if (total > 0 && lastVisible >= total - 3) onLoadMore()
             }
     }
-    val canScroll by remember(listState) {
-        derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
-    }
     val itemSpacing = 8.dp
     val spacerHeight = (headerSpacerDp - itemSpacing).coerceAtLeast(0.dp)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .draggable(
-                orientation = Orientation.Vertical,
-                enabled = !canScroll,
-                state = rememberDraggableState(onHeaderDrag),
-            ),
-    ) {
+    val headerScrollConnection = rememberSpaceHeaderFallbackScrollConnection(active, onHeaderDrag)
+    Box(Modifier.fillMaxSize().nestedScroll(headerScrollConnection)) {
         val listBlock: @Composable () -> Unit = {
             LazyColumn(
                 state = listState,
@@ -699,21 +715,11 @@ private fun SpaceGridPage(
                 if (total > 0 && lastVisible >= total - maxOf(4, columns * 2)) onLoadMore()
             }
     }
-    val canScroll by remember(gridState) {
-        derivedStateOf { gridState.canScrollForward || gridState.canScrollBackward }
-    }
     val horizontalPadding = spaceHorizontalPadding(columns)
     val dir = LocalLayoutDirection.current
     val spacerHeight = (headerSpacerDp - gridSpacing).coerceAtLeast(0.dp)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .draggable(
-                orientation = Orientation.Vertical,
-                enabled = !canScroll,
-                state = rememberDraggableState(onHeaderDrag),
-            ),
-    ) {
+    val headerScrollConnection = rememberSpaceHeaderFallbackScrollConnection(active, onHeaderDrag)
+    Box(Modifier.fillMaxSize().nestedScroll(headerScrollConnection)) {
         val gridBlock: @Composable () -> Unit = {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns.coerceAtLeast(1)),
@@ -779,22 +785,12 @@ private fun SpaceStaggeredPage(
                 if (total > 0 && lastVisible >= total - maxOf(3, columns * 2)) onLoadMore()
             }
     }
-    val canScroll by remember(gridState) {
-        derivedStateOf { gridState.canScrollForward || gridState.canScrollBackward }
-    }
     val horizontalPadding = spaceHorizontalPadding(columns)
     val dir = LocalLayoutDirection.current
     val verticalSpacing = 8.dp
     val spacerHeight = (headerSpacerDp - verticalSpacing).coerceAtLeast(0.dp)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .draggable(
-                orientation = Orientation.Vertical,
-                enabled = !canScroll,
-                state = rememberDraggableState(onHeaderDrag),
-            ),
-    ) {
+    val headerScrollConnection = rememberSpaceHeaderFallbackScrollConnection(active, onHeaderDrag)
+    Box(Modifier.fillMaxSize().nestedScroll(headerScrollConnection)) {
         SkeletonRevealContainer(
             showSkeleton = showSkeleton,
             resetKey = resetKey,

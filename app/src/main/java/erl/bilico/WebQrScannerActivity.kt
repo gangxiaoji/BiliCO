@@ -1,20 +1,26 @@
 package erl.bilico
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -26,10 +32,12 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import erl.bilico.platform.generateQrCodeBitmap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class WebQrScannerActivity : ComponentActivity() {
+    private lateinit var rootView: FrameLayout
     private lateinit var previewView: PreviewView
     private lateinit var statusText: TextView
     private val cameraExecutor = Executors.newSingleThreadExecutor()
@@ -67,34 +75,77 @@ class WebQrScannerActivity : ComponentActivity() {
     }
 
     private fun createContent(): View {
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        rootView = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             implementationMode = PreviewView.ImplementationMode.PERFORMANCE
         }
-        root.addView(
+        rootView.addView(
             previewView,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
             ),
         )
+        rootView.addView(
+            View(this).apply { setBackgroundColor(0x26000000) },
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        rootView.addView(
+            ScanReticleView(this),
+            FrameLayout.LayoutParams(dp(260), dp(260), Gravity.CENTER),
+        )
 
-        val header = TextView(this).apply {
-            text = "仅支持 B 站网页登录二维码\n对准二维码扫描，或点下方“相册”从图片识别"
+        val header = FrameLayout(this).apply { setBackgroundColor(0x44000000) }
+        val title = TextView(this).apply {
+            text = "扫描二维码"
             setTextColor(Color.WHITE)
-            textSize = 16f
+            textSize = 22f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(24, 24, 24, 24)
-            setBackgroundColor(0x99000000.toInt())
         }
-        root.addView(
+        header.addView(
+            title,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                dp(56),
+                Gravity.CENTER,
+            ),
+        )
+        val back = TextView(this).apply {
+            text = "‹"
+            contentDescription = "返回"
+            setTextColor(Color.WHITE)
+            textSize = 44f
+            gravity = Gravity.CENTER
+            setOnClickListener { finish() }
+        }
+        header.addView(back, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.START or Gravity.CENTER_VERTICAL))
+        rootView.addView(
             header,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
+                dp(56),
                 Gravity.TOP,
             ),
+        )
+        val instruction = TextView(this).apply {
+            text = "仅支持 B 站网页登录二维码，请将二维码放入框内"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setShadowLayer(4f, 0f, 1f, Color.BLACK)
+        }
+        rootView.addView(
+            instruction,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                dp(40),
+                Gravity.TOP,
+            ).apply { topMargin = dp(64) },
         )
 
         statusText = TextView(this).apply {
@@ -114,36 +165,23 @@ class WebQrScannerActivity : ComponentActivity() {
             ),
         )
 
-        val galleryButton = Button(this).apply {
-            text = "相册"
-            setOnClickListener {
-                cameraProvider?.unbindAll()
-                galleryPickerLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                )
-            }
+        val cardButton = createScannerActionButton("我的名片", android.R.drawable.ic_menu_myplaces) {
+            showMyCard()
         }
-        val cancelButton = Button(this).apply {
-            text = "取消"
-            setOnClickListener { finish() }
+        val galleryButton = createScannerActionButton("相册", android.R.drawable.ic_menu_gallery) {
+            cameraProvider?.unbindAll()
+            galleryPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
         }
         val footer = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            setPadding(20, 12, 20, 28)
-            setBackgroundColor(0x66000000.toInt())
-            val buttonGap = (8 * resources.displayMetrics.density).toInt()
-            addView(
-                galleryButton,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = buttonGap
-                },
-            )
-            addView(
-                cancelButton,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
-            )
+            setPadding(dp(20), dp(12), dp(20), dp(20))
+            setBackgroundColor(0x33000000)
+            addView(cardButton, LinearLayout.LayoutParams(dp(92), dp(92)).apply { marginEnd = dp(76) })
+            addView(galleryButton, LinearLayout.LayoutParams(dp(92), dp(92)))
         }
-        root.addView(
+        rootView.addView(
             footer,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -151,8 +189,129 @@ class WebQrScannerActivity : ComponentActivity() {
                 Gravity.BOTTOM,
             ),
         )
-        return root
+        return rootView
     }
+
+    private fun createScannerActionButton(label: String, iconResource: Int, onClick: () -> Unit): View {
+        val button = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x77000000)
+            }
+            isClickable = true
+            isFocusable = true
+            contentDescription = label
+            setOnClickListener { onClick() }
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(iconResource)
+            setColorFilter(Color.WHITE)
+        }
+        button.addView(icon, LinearLayout.LayoutParams(dp(32), dp(32)))
+        val caption = TextView(this).apply {
+            text = label
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, 0)
+        }
+        button.addView(
+            caption,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+        return button
+    }
+
+    private fun showMyCard() {
+        val mid = intent.getLongExtra(EXTRA_PROFILE_MID, 0L)
+        if (mid <= 0L) {
+            showStatus("当前账号信息不可用")
+            return
+        }
+        val profileUrl = "https://space.bilibili.com/$mid"
+        val qrBitmap = generateQrCodeBitmap(profileUrl, 512)?.asAndroidBitmap()
+        if (qrBitmap == null) {
+            showStatus("个人名片二维码生成失败")
+            return
+        }
+        cameraProvider?.unbindAll()
+        val overlay = FrameLayout(this).apply { setBackgroundColor(0xCC000000.toInt()) }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(20))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(24).toFloat()
+            }
+            isClickable = true
+        }
+        val name = intent.getStringExtra(EXTRA_PROFILE_NAME).orEmpty().ifBlank { "Bilibili 用户" }
+        card.addView(
+            TextView(this).apply {
+                text = "我的名片"
+                setTextColor(Color.rgb(35, 35, 35))
+                textSize = 20f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+        card.addView(
+            TextView(this).apply {
+                text = name
+                setTextColor(Color.rgb(75, 75, 75))
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, dp(16))
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+        card.addView(
+            ImageView(this).apply {
+                setImageBitmap(qrBitmap)
+                setBackgroundColor(Color.WHITE)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                contentDescription = "个人空间二维码"
+            },
+            LinearLayout.LayoutParams(dp(224), dp(224)),
+        )
+        card.addView(
+            TextView(this).apply {
+                text = "扫码访问我的个人空间"
+                setTextColor(Color.rgb(110, 110, 110))
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(0, dp(12), 0, dp(12))
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+        val close = TextView(this).apply {
+            text = "返回扫码"
+            setTextColor(Color.rgb(230, 70, 120))
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        card.addView(close, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        overlay.setOnClickListener { closeMyCard(overlay) }
+        close.setOnClickListener { closeMyCard(overlay) }
+        overlay.addView(card, FrameLayout.LayoutParams(dp(320), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        rootView.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun closeMyCard(overlay: View) {
+        rootView.removeView(overlay)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startCamera()
+        } else {
+            showCameraPermissionRequired()
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun startCamera(statusMessage: String? = null) {
         if (isFinishing || isDestroyed) return
@@ -261,5 +420,31 @@ class WebQrScannerActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_SCANNED_QR_TEXT = "erl.bilico.extra.SCANNED_WEB_QR_TEXT"
+        const val EXTRA_PROFILE_MID = "erl.bilico.extra.WEB_QR_PROFILE_MID"
+        const val EXTRA_PROFILE_NAME = "erl.bilico.extra.WEB_QR_PROFILE_NAME"
+    }
+}
+
+private class ScanReticleView(context: Context) : View(context) {
+    private val density = context.resources.displayMetrics.density
+    private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        alpha = 150
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+    }
+    private val laserPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(250, 84, 130)
+        strokeWidth = 3f * density
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val inset = 4f * density
+        val frame = RectF(inset, inset, width - inset, height - inset)
+        val radius = 18f * density
+        canvas.drawRoundRect(frame, radius, radius, framePaint)
+        val beamY = height / 2f
+        canvas.drawLine(inset + 12f * density, beamY, width - inset - 12f * density, beamY, laserPaint)
     }
 }

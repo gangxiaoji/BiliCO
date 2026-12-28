@@ -386,13 +386,9 @@ fun SpaceScreen(
         }
     }
 
-    // 在资料卡区域直接拖拽，或当前页内容不足一屏时拖动空白处，联动滚动或收起/展开资料卡。
-    val onHeaderDrag: (Float) -> Unit = { deltaY ->
-        val scrollable = canActiveScroll(activeTab)
-        val activeState = activeScrollableState(activeTab)
-        if (scrollable && activeState != null) {
-            scope.launch { activeState.scrollBy(-deltaY) }
-        } else if (deltaY < 0f) {
+    // 列表到边缘后，把其未消费的拖动量用于收起或展开资料卡。
+    val onHeaderRemainderDrag: (Float) -> Unit = { deltaY ->
+        if (deltaY < 0f) {
             val (next, _) = TwoStageHeaderCollapseMath.collapseDelta(
                 currentCollapsePx = manualCollapsePx,
                 maxCollapsePx = dockCollapsePx,
@@ -407,6 +403,16 @@ fun SpaceScreen(
             )
             manualCollapsePx = nextCollapse
             manualTailOffsetPx = nextTail
+        }
+    }
+    // 在资料卡区域直接拖拽时，优先联动当前列表；列表到边缘后再折叠/展开资料卡。
+    val onHeaderDrag: (Float) -> Unit = { deltaY ->
+        val scrollable = canActiveScroll(activeTab)
+        val activeState = activeScrollableState(activeTab)
+        if (scrollable && activeState != null) {
+            scope.launch { activeState.scrollBy(-deltaY) }
+        } else {
+            onHeaderRemainderDrag(deltaY)
         }
     }
 
@@ -487,7 +493,7 @@ fun SpaceScreen(
                             opusGridState = opusGridState,
                             likesListState = likesListState,
                             likesGridState = likesGridState,
-                            onHeaderDrag = onHeaderDrag,
+                            onHeaderDrag = onHeaderRemainderDrag,
                             viewModel = viewModel,
                             nav = nav,
                             container = container,
