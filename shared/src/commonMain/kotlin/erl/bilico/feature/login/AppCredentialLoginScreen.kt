@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,8 +29,11 @@ import erl.bilico.data.network.AppCredentialPendingSms
 import erl.bilico.data.network.appCredentialGeeTestDataUrl
 import erl.bilico.data.network.parseAppCredentialCaptchaResult
 import erl.bilico.di.AppContainer
+import erl.bilico.platform.LocalPlatformContext
 import erl.bilico.platform.RichBiliWebView
+import erl.bilico.platform.copyToClipboard
 import erl.bilico.platform.rememberBiliWebViewController
+import erl.bilico.platform.showToast
 import erl.bilico.ui.NavState
 import erl.bilico.ui.components.SecondaryPage
 import io.github.suqi8.coui.kmp.basic.Button
@@ -65,6 +69,13 @@ fun AppCredentialLoginScreen(
     var pendingSms by remember { mutableStateOf<AppCredentialPendingSms?>(null) }
     var captchaRequestVersion by remember { mutableStateOf(0L) }
     var captchaRequestJob by remember { mutableStateOf<Job?>(null) }
+    val platformContext = LocalPlatformContext.current
+
+    SideEffect {
+        captchaController.setAppCredentialCaptchaDiagnosticsEnabled(
+            loginChallenge != null && captchaChallenge != null && pendingSms == null,
+        )
+    }
 
     fun invalidateCaptchaRequest() {
         captchaRequestVersion += 1L
@@ -298,6 +309,15 @@ fun AppCredentialLoginScreen(
                                 text = "重新加载验证",
                                 enabled = !loadingCaptcha && !submitting && expectedMid != null,
                                 onClick = { expectedMid?.let(::requestCaptcha) },
+                            )
+                            TextButton(
+                                text = "复制验证日志",
+                                onClick = {
+                                    val logs = captchaController.appCredentialCaptchaDiagnosticLogs
+                                    val text = logs.joinToString("\n").ifBlank { "尚无图形验证诊断日志。" }
+                                    copyToClipboard(platformContext, text, "BiliCO 图形验证诊断日志")
+                                    showToast(platformContext, "已复制图形验证诊断日志")
+                                },
                             )
                         } else if (pendingSms == null) {
                             Text(

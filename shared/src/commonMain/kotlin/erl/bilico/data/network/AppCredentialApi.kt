@@ -585,13 +585,81 @@ internal fun parseAppCredentialCaptchaResult(
 internal fun appCredentialGeeTestDataUrl(challenge: AppCredentialCaptchaChallenge): String {
     require(challenge.gt.matches(Regex("[A-Za-z0-9_-]{16,128}")))
     require(challenge.challenge.matches(Regex("[A-Za-z0-9_-]{16,128}")))
-    val html = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"><style>body{font:16px sans-serif;margin:16px;color:#222}#captcha{width:100%;min-height:56px}#status{color:#666;font-size:13px}</style></head><body><div id="captcha"></div><p id="status">正在加载安全验证…</p><script>(function(){
-var status=document.getElementById("status"),script=document.createElement("script"),scriptLoaded=false,pageLoaded=document.readyState==="complete",initialized=false,ready=false,failed=false,loadTimer=null,initTimer=null;
-function clearTimers(){if(loadTimer!==null)clearTimeout(loadTimer);if(initTimer!==null)clearTimeout(initTimer);}
-function fail(message){if(failed)return;failed=true;clearTimers();status.textContent=message;}
-function initialize(){if(initialized||ready||failed||!scriptLoaded||!pageLoaded)return;initialized=true;if(typeof initGeetest!=="function"){fail("验证组件加载失败，请检查网络后重新加载");return;}initTimer=setTimeout(function(){fail("验证初始化超时，请重新加载验证");},15000);try{initGeetest({gt:"${challenge.gt}",challenge:"${challenge.challenge}",offline:false,new_captcha:true,product:"bind",width:"100%"},function(c){try{c.onError(function(){fail("验证暂不可用，请重新加载验证");});c.onClose(function(){if(!failed){failed=true;clearTimers();status.textContent="验证已关闭，请重新加载验证";}});c.onSuccess(function(){if(failed)return;var r=c.getValidate()||{};if(!r.geetest_challenge||!r.geetest_validate||!r.geetest_seccode){fail("未能读取验证结果，请重新加载验证");return;}failed=true;clearTimers();status.textContent="正在发送短信…";location.href="bilico-geetest://complete?geetest_challenge="+encodeURIComponent(r.geetest_challenge)+"&geetest_validate="+encodeURIComponent(r.geetest_validate)+"&geetest_seccode="+encodeURIComponent(r.geetest_seccode);});c.onReady(function(){if(failed||ready)return;ready=true;clearTimers();status.textContent="请完成滑动验证";try{c.verify();}catch(e){fail("无法启动滑动验证，请重新加载验证");}});}catch(e){fail("验证初始化失败，请重新加载验证");}});}catch(e){fail("验证初始化失败，请重新加载验证");}}
-script.async=true;script.onload=function(){scriptLoaded=true;initialize();};script.onerror=function(){fail("验证组件加载失败，请检查网络后重新加载");};loadTimer=setTimeout(function(){fail("验证组件加载超时，请检查网络后重新加载");},20000);if(pageLoaded){setTimeout(initialize,0);}else{window.addEventListener("load",function(){pageLoaded=true;initialize();},{once:true});}script.src="https://static.geetest.com/static/js/gt.0.5.0.js";document.head.appendChild(script);
-})();</script></body></html>"""
+    val html = """<!doctype html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"><style>body{font:16px sans-serif;margin:16px;color:#222}#captcha{width:100%;min-height:56px}#status{color:#666;font-size:13px}</style></head>
+<body><div id="captcha"></div><p id="status">正在加载安全验证…</p>
+<script>
+(function(){
+    var status=document.getElementById("status");
+    var script=document.createElement("script");
+    var scriptLoaded=false;
+    var pageLoaded=document.readyState==="complete";
+    var initialized=false;
+    var callbackReceived=false;
+    var ready=false;
+    var failed=false;
+    var loadTimer=null;
+    var initTimer=null;
+    function diag(event){try{console.log("BILI_APPCAPTCHA_DIAG:"+event);}catch(ignore){}}
+    function clearTimers(){if(loadTimer!==null)clearTimeout(loadTimer);if(initTimer!==null)clearTimeout(initTimer);}
+    function fail(message){if(failed)return;failed=true;clearTimers();status.textContent=message;}
+    diag("document-start");
+    if(pageLoaded){diag("page-load-already-complete");}
+    window.addEventListener("error",function(){diag("window-error");});
+    window.addEventListener("unhandledrejection",function(){diag("promise-rejection");});
+    function initialize(){
+        if(initialized||ready||failed||!scriptLoaded||!pageLoaded)return;
+        initialized=true;
+        if(loadTimer!==null){clearTimeout(loadTimer);loadTimer=null;}
+        diag("initialize-start");
+        if(typeof initGeetest!=="function"){diag("init-function-missing");fail("验证组件加载失败，请检查网络后重新加载");return;}
+        initTimer=setTimeout(function(){diag(callbackReceived?"ready-timeout":"callback-timeout");fail("验证初始化超时，请重新加载验证");},15000);
+        try{
+            diag("init-call");
+            initGeetest({gt:"${challenge.gt}",challenge:"${challenge.challenge}",offline:false,new_captcha:true,product:"bind",width:"100%"},function(c){
+                callbackReceived=true;
+                diag("init-callback");
+                try{
+                    c.onError(function(){diag("on-error");fail("验证暂不可用，请重新加载验证");});
+                    c.onClose(function(){diag("on-close");if(!failed){failed=true;clearTimers();status.textContent="验证已关闭，请重新加载验证";}});
+                    c.onSuccess(function(){
+                        diag("on-success");
+                        if(failed)return;
+                        var r=c.getValidate()||{};
+                        if(!r.geetest_challenge||!r.geetest_validate||!r.geetest_seccode){diag("result-missing");fail("未能读取验证结果，请重新加载验证");return;}
+                        failed=true;
+                        clearTimers();
+                        status.textContent="正在发送短信…";
+                        diag("completion-sent");
+                        location.href="bilico-geetest://complete?geetest_challenge="+encodeURIComponent(r.geetest_challenge)+"&geetest_validate="+encodeURIComponent(r.geetest_validate)+"&geetest_seccode="+encodeURIComponent(r.geetest_seccode);
+                    });
+                    c.onReady(function(){
+                        if(failed||ready)return;
+                        diag("on-ready");
+                        ready=true;
+                        clearTimers();
+                        status.textContent="请完成滑动验证";
+                        try{diag("verify-call");c.verify();}catch(e){diag("verify-error");fail("无法启动滑动验证，请重新加载验证");}
+                    });
+                }catch(e){diag("callback-setup-error");fail("验证初始化失败，请重新加载验证");}
+            });
+        }catch(e){diag("init-throw");fail("验证初始化失败，请重新加载验证");}
+    }
+    script.async=true;
+    script.onload=function(){scriptLoaded=true;diag("script-load-ok");initialize();};
+    script.onerror=function(){diag("script-load-error");fail("验证组件加载失败，请检查网络后重新加载");};
+    loadTimer=setTimeout(function(){
+        if(!scriptLoaded){diag("startup-timeout-script");}
+        else if(!pageLoaded){diag("startup-timeout-page");}
+        else{diag("startup-timeout-initialize");}
+        fail("验证组件加载超时，请检查网络后重新加载");
+    },20000);
+    if(pageLoaded){setTimeout(initialize,0);}else{window.addEventListener("load",function(){pageLoaded=true;diag("page-load");initialize();},{once:true});}
+    script.src="https://static.geetest.com/static/js/gt.0.5.0.js";
+    diag("script-load-start");
+    document.head.appendChild(script);
+})();
+</script></body></html>"""
     return "data:text/html;charset=utf-8," + percentEncodeDataUrl(html)
 }
 
