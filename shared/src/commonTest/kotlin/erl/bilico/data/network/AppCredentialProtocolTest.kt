@@ -97,6 +97,27 @@ class AppCredentialProtocolTest {
     }
 
     @Test
+    fun geetestBindModeOpensOnReadyWithoutAppendToAndFailsInFiniteTime() {
+        val captcha = AppCredentialCaptchaChallenge(
+            gt = "a".repeat(16),
+            challenge = "b".repeat(16),
+            recaptchaToken = "test-token",
+        )
+
+        val dataUrl = appCredentialGeeTestDataUrl(captcha)
+
+        assertContains(dataUrl, "product%3A%22bind%22")
+        assertContains(dataUrl, "c.verify%28%29")
+        assertFalse(dataUrl.contains("appendTo"))
+        assertContains(dataUrl, "window.addEventListener")
+        assertContains(dataUrl, "script.onerror")
+        assertContains(dataUrl, "setTimeout")
+        assertContains(dataUrl, "onReady")
+        assertContains(dataUrl, "onError")
+        assertContains(dataUrl, "onClose")
+    }
+
+    @Test
     fun serverErrorReportsWhichLoginStageFailedWithoutEchoingInputs() {
         val message = safeAppCredentialAuthError(-400, AppCredentialAuthStage.PASSWORD_LOGIN)
 
