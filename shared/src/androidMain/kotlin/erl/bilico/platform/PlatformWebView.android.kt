@@ -741,6 +741,37 @@ private fun safeGeeTestDiagnosticHost(rawHost: String?): String {
     }
 }
 
+private fun safeAppCredentialCaptchaDiagnosticSource(rawSource: String?): String {
+    val source = rawSource?.takeIf { it.isNotBlank() } ?: return "unknown"
+    if (source.startsWith("data:", ignoreCase = true) || source.startsWith("about:blank", ignoreCase = true)) {
+        return "captcha-page"
+    }
+    val host = runCatching { Uri.parse(source).host }.getOrNull()
+    return host?.let(::safeGeeTestDiagnosticHost) ?: "other"
+}
+
+private fun classifyAppCredentialCaptchaConsoleError(rawMessage: String): String {
+    val message = rawMessage.trim().lowercase(Locale.US)
+    return when {
+        message == "script error." || message == "script error" || message.endsWith("script error.") -> "cross-origin-script"
+        "access-control" in message || "cors" in message -> "cors"
+        "net::err_name_not_resolved" in message -> "network-dns"
+        "net::err_connection_timed_out" in message || "net::err_timed_out" in message -> "network-timeout"
+        "net::err_connection_refused" in message -> "network-refused"
+        "net::err_cert" in message -> "tls-certificate"
+        "net::err_blocked_by_client" in message -> "blocked-by-client"
+        "typeerror" in message -> "type-error"
+        "referenceerror" in message -> "reference-error"
+        "syntaxerror" in message -> "syntax-error"
+        "securityerror" in message -> "security-error"
+        "networkerror" in message -> "network-error"
+        "notsupportederror" in message -> "not-supported-error"
+        "invalidstateerror" in message -> "invalid-state-error"
+        "uncaught" in message -> "uncaught-error"
+        else -> "other"
+    }
+}
+
 private fun isAppCredentialCaptchaDataPage(url: String?): Boolean =
     url != null &&
         url.startsWith("data:text/html;charset=utf-8,", ignoreCase = true) &&
@@ -1123,7 +1154,13 @@ actual fun RichBiliWebView(
                         isAppCredentialCaptchaDataPage(activeMainFrameUrl) &&
                         message.messageLevel() == ConsoleMessage.MessageLevel.ERROR
                     ) {
-                        recordAppCredentialCaptchaDiagnostic(controller, "app-credential-captcha javascript-console-error")
+                        val kind = classifyAppCredentialCaptchaConsoleError(text)
+                        val source = safeAppCredentialCaptchaDiagnosticSource(message.sourceId())
+                        val line = message.lineNumber().coerceAtLeast(0)
+                        recordAppCredentialCaptchaDiagnostic(
+                            controller,
+                            "app-credential-captcha javascript-console-error kind=$kind source=$source line=$line",
+                        )
                         return true
                     }
                     if (controller.toyDiagnosticsEnabled && message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
