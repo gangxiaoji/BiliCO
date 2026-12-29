@@ -8,13 +8,16 @@ import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.ImageFormat
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Size
+import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -31,17 +34,27 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.core.content.ContextCompat
+import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.zxing.BarcodeFormat as ZxingBarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.ReaderException
+import com.google.zxing.common.HybridBinarizer
 import erl.bilico.platform.generateQrCodeBitmap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -58,6 +71,7 @@ class WebQrScannerActivity : ComponentActivity() {
     private var activeCamera: Camera? = null
     private var scanHintRunnable: Runnable? = null
     private var lastScanFailureMessageAt = 0L
+    private var lastZxingFallbackAttemptAt = 0L
     private val scanner: BarcodeScanner by lazy {
         val options = BarcodeScannerOptions.Builder()
             .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
@@ -358,6 +372,7 @@ class WebQrScannerActivity : ComponentActivity() {
                 val analysis = ImageAnalysis.Builder()
                     .setResolutionSelector(
                         ResolutionSelector.Builder()
+                            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
                             .setResolutionStrategy(
                                 ResolutionStrategy(
                                     Size(1280, 720),
@@ -414,7 +429,7 @@ class WebQrScannerActivity : ComponentActivity() {
         }
     }
 
-    private fun analyzeFrame(proxy: androidx.camera.core.ImageProxy) {
+    private fun analyzeFrame(proxy: ImageProxy) {
         if (resultDelivered.get()) {
             proxy.close()
             return
@@ -426,22 +441,102 @@ class WebQrScannerActivity : ComponentActivity() {
         }
         val task = try {
             scanner.process(InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees))
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            val fallbackValue = decodeQrWithZxing(proxy)
             proxy.close()
-            ContextCompat.getMainExecutor(this).execute(::showScanFailure)
+            ContextCompat.getMainExecutor(this).execute {
+                if (fallbackValue != null) deliverQrValue(fallbackValue) else showScanFailure(error)
+            }
             return
         }
-        task
-            .addOnSuccessListener(ContextCompat.getMainExecutor(this)) { barcodes ->
-                val value = barcodes.firstOrNull {
-                    it.format == Barcode.FORMAT_QR_CODE && !it.rawValue.isNullOrBlank()
-                }?.rawValue
-                if (value != null) deliverQrValue(value)
+        task.addOnCompleteListener(cameraExecutor) { completed ->
+            var value: String? = null
+            var failure: Exception? = null
+            try {
+                if (completed.isSuccessful) {
+                    value = completed.result.firstOrNull {
+                        it.format == Barcode.FORMAT_QR_CODE && !it.rawValue.isNullOrBlank()
+                    }?.rawValue
+                    if (value == null && shouldAttemptZxingFallback()) {
+                        value = decodeQrWithZxing(proxy)
+                    }
+                } else {
+                    failure = completed.exception ?: IllegalStateException("ML Kit frame task failed")
+                    value = decodeQrWithZxing(proxy)
+                }
+            } catch (error: Exception) {
+                failure = failure ?: error
+            } finally {
+                proxy.close()
             }
-            .addOnFailureListener(ContextCompat.getMainExecutor(this)) {
-                showScanFailure()
+            val resolvedValue = value
+            val frameFailure = failure
+            ContextCompat.getMainExecutor(this).execute {
+                when {
+                    resolvedValue != null -> deliverQrValue(resolvedValue)
+                    frameFailure != null -> showScanFailure(frameFailure)
+                }
             }
-            .addOnCompleteListener { proxy.close() }
+        }
+    }
+
+    private fun shouldAttemptZxingFallback(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastZxingFallbackAttemptAt < ZXING_FALLBACK_INTERVAL_MS) return false
+        lastZxingFallbackAttemptAt = now
+        return true
+    }
+
+    private fun decodeQrWithZxing(proxy: ImageProxy): String? {
+        if (proxy.format != ImageFormat.YUV_420_888 || proxy.width <= 0 || proxy.height <= 0) return null
+        val plane = proxy.planes.firstOrNull() ?: return null
+        val width = proxy.width
+        val height = proxy.height
+        val buffer = plane.buffer.duplicate()
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        val baseOffset = buffer.position()
+        val lastByteOffset = baseOffset.toLong() + (height - 1L) * rowStride + (width - 1L) * pixelStride
+        if (lastByteOffset >= buffer.limit()) return null
+
+        return try {
+            val luminance = ByteArray(width * height)
+            for (row in 0 until height) {
+                val rowOffset = baseOffset + row * rowStride
+                val destinationOffset = row * width
+                for (column in 0 until width) {
+                    luminance[destinationOffset + column] = buffer.get(rowOffset + column * pixelStride)
+                }
+            }
+            val crop = proxy.cropRect
+            val left = crop.left.coerceIn(0, width - 1)
+            val top = crop.top.coerceIn(0, height - 1)
+            val right = crop.right.coerceIn(left + 1, width)
+            val bottom = crop.bottom.coerceIn(top + 1, height)
+            val source = PlanarYUVLuminanceSource(
+                luminance,
+                width,
+                height,
+                left,
+                top,
+                right - left,
+                bottom - top,
+                false,
+            )
+            MultiFormatReader().apply {
+                setHints(
+                    mapOf(
+                        DecodeHintType.POSSIBLE_FORMATS to listOf(ZxingBarcodeFormat.QR_CODE),
+                        DecodeHintType.TRY_HARDER to true,
+                    ),
+                )
+            }.decode(BinaryBitmap(HybridBinarizer(source))).text
+        } catch (_: ReaderException) {
+            null
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "ZXing frame fallback failed: ${error.javaClass.simpleName}")
+            null
+        }
     }
 
     private fun focusAt(x: Float, y: Float, notifyUser: Boolean) {
@@ -479,11 +574,16 @@ class WebQrScannerActivity : ComponentActivity() {
         scanHintRunnable = null
     }
 
-    private fun showScanFailure() {
-        val now = System.currentTimeMillis()
+    private fun showScanFailure(error: Throwable) {
+        val now = SystemClock.elapsedRealtime()
         if (now - lastScanFailureMessageAt < 3_000L) return
         lastScanFailureMessageAt = now
-        showStatus("二维码识别遇到问题，请调整距离后继续扫描，或从相册选择")
+        val detail = buildString {
+            append(error.javaClass.simpleName.ifBlank { "Unknown" })
+            (error as? MlKitException)?.let { append(" code=").append(it.errorCode) }
+        }
+        Log.w(TAG, "ML Kit camera frame failed: $detail")
+        showStatus("相机识别异常，备用扫码未能识别；请重新对焦或从相册选择")
     }
 
     private fun deliverQrValue(value: String) {
@@ -517,6 +617,8 @@ class WebQrScannerActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val TAG = "WebQrScanner"
+        private const val ZXING_FALLBACK_INTERVAL_MS = 600L
         const val EXTRA_SCANNED_QR_TEXT = "erl.bilico.extra.SCANNED_WEB_QR_TEXT"
         const val EXTRA_PROFILE_MID = "erl.bilico.extra.WEB_QR_PROFILE_MID"
         const val EXTRA_PROFILE_NAME = "erl.bilico.extra.WEB_QR_PROFILE_NAME"
