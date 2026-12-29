@@ -110,8 +110,21 @@ internal fun isAllowedAppCredentialEndpoint(
         "/x/safecenter/user_device/verify",
     )
 
-internal fun safeWebQrAuthErrorMessage(code: Int): String = when (code) {
+enum class WebQrAuthRequestStage(val userLabel: String) {
+    CHECK("检查二维码授权状态"),
+    SCENE("读取网页授权场景"),
+    CONFIRM("提交授权确认"),
+}
+
+internal fun safeWebQrAuthErrorMessage(
+    code: Int,
+    requestStage: WebQrAuthRequestStage? = null,
+): String = when (code) {
     86038 -> "网页二维码已过期，请重新扫描"
     -101 -> "App 凭证已失效，请重新登录 App 账号或绑定"
-    else -> if (code == Int.MIN_VALUE) "授权请求失败，请稍后重试" else "授权请求失败（错误码 $code）"
+    else -> if (code == Int.MIN_VALUE) {
+        "授权请求失败，请稍后重试"
+    } else {
+        requestStage?.let { "${it.userLabel}失败（错误码 $code）" } ?: "授权请求失败（错误码 $code）"
+    }
 }
