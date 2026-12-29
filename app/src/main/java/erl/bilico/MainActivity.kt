@@ -124,6 +124,10 @@ class MainActivity : ComponentActivity() {
                 pureBlackMode = pureBlackMode,
             ) {
                 val dark = isDarkTheme(darkMode)
+                DisposableEffect(dark) {
+                    LauncherIconController.sync(this@MainActivity, dark)
+                    onDispose { }
+                }
                 DisposableEffect(dark, pureBlackMode) {
                     window.setBackgroundDrawable(
                         ColorDrawable(
