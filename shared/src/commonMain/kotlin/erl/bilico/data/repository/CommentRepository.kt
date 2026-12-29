@@ -14,6 +14,8 @@ import erl.bilico.data.model.ReplyData
 import erl.bilico.data.model.ReplyItem
 import erl.bilico.data.model.SubReplyPage
 import erl.bilico.data.model.UploadedPicture
+import erl.bilico.data.model.legacyHotCommentCursor
+import erl.bilico.data.model.parseLegacyHotCommentPage
 import erl.bilico.data.network.BiliApi
 import erl.bilico.data.network.BiliClient
 import erl.bilico.data.network.BuvidManager
@@ -41,10 +43,20 @@ class CommentRepository(
         type: Int = 1,
         sort: CommentSort = CommentSort.Hot,
         fallbackUpMid: Long = 0L,
+        fallbackPage: Int = 1,
     ): Result<CommentPage> = withContext(ioDispatcher) {
         runCatching {
             buvid.ensure()
-            val keys = wbi.getKeys()
+            val legacyPageNo = parseLegacyHotCommentPage(cursor)
+            if (legacyPageNo != null) {
+                return@runCatching legacyCommentsPage(
+                    oid = oid,
+                    type = type,
+                    sort = sort,
+                    page = legacyPageNo,
+                    fallbackUpMid = fallbackUpMid,
+                )
+            }
             val params = linkedMapOf<String, String>().apply {
                 put("oid", oid.toString())
                 put("type", type.toString())
@@ -61,13 +73,32 @@ class CommentRepository(
                     },
                 )
             }
-            val signed = WbiUtils.sign(params, keys.first, keys.second)
-            val response = runCatching { api.mainComments(signed) }.getOrNull()
+            val response = runCatching {
+                val keys = wbi.getKeys()
+                api.mainComments(WbiUtils.sign(params, keys.first, keys.second))
+            }.getOrNull()
 
             if (response != null && response.code == 0 && response.data?.hasContent() == true) {
-                response.data.toPage(fallbackUpMid = fallbackUpMid)
+                val page = response.data.toPage(fallbackUpMid = fallbackUpMid)
+                if (sort == CommentSort.Hot && page.nextOffset == null && page.total > page.comments.size) {
+                    legacyCommentsPage(
+                        oid = oid,
+                        type = type,
+                        sort = sort,
+                        page = fallbackPage,
+                        fallbackUpMid = fallbackUpMid,
+                    )
+                } else {
+                    page
+                }
             } else {
-                legacyFirstPage(oid, type, sort, fallbackUpMid = fallbackUpMid)
+                legacyCommentsPage(
+                    oid = oid,
+                    type = type,
+                    sort = sort,
+                    page = fallbackPage,
+                    fallbackUpMid = fallbackUpMid,
+                )
             }
         }
     }
@@ -447,18 +478,20 @@ class CommentRepository(
         }
     }
 
-    private suspend fun legacyFirstPage(
+    private suspend fun legacyCommentsPage(
         oid: Long,
         type: Int,
         sort: CommentSort,
+        page: Int,
+        pageSize: Int = 20,
         fallbackUpMid: Long = 0L,
     ): CommentPage {
         val response = api.legacyComments(
             mapOf(
                 "oid" to oid.toString(),
                 "type" to type.toString(),
-                "pn" to "1",
-                "ps" to "20",
+                "pn" to page.coerceAtLeast(1).toString(),
+                "ps" to pageSize.toString(),
                 "sort" to if (sort == CommentSort.Hot) "1" else "0",
             ),
         )
@@ -469,14 +502,16 @@ class CommentRepository(
         val upMid = data.upper?.mid?.takeIf { it > 0L } ?: fallbackUpMid
         val items = buildList {
             // 按时间排序时不能把「热门评论」混进来，否则最新列表头部还是热评。
-            if (sort == CommentSort.Hot) addAll(data.hots.orEmpty())
+            if (sort == CommentSort.Hot && page <= 1) addAll(data.hots.orEmpty())
             addAll(data.replies.orEmpty())
         }.distinctBy { it.rpid }
+        val total = maxOf(data.page.acount, data.page.count, items.size)
+        val isEnd = items.isEmpty() || page.coerceAtLeast(1) * pageSize >= total
         return CommentPage(
             comments = items.map { it.toComment(upMid = upMid) },
-            nextOffset = null,
-            isEnd = true,
-            total = maxOf(data.page.acount, data.page.count, items.size),
+            nextOffset = if (sort == CommentSort.Hot && !isEnd) legacyHotCommentCursor(page.coerceAtLeast(1) + 1) else null,
+            isEnd = isEnd,
+            total = total,
         )
     }
 

@@ -3,6 +3,7 @@ package erl.bilico.feature.comment
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import erl.bilico.data.model.shouldLoadMoreCommentRows
 import androidx.lifecycle.viewmodel.compose.viewModel
 import erl.bilico.data.model.Comment
 import erl.bilico.data.model.CommentSort
@@ -157,12 +159,12 @@ fun CommentTab(
         viewModel.consumeReplyDialog()
     }
 
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, sortTransition.currentItems.size) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
             .distinctUntilChanged()
             .collect { lastVisible ->
-                val size = viewModel.state.value.items.size
-                if (lastVisible != null && size > 0 && lastVisible >= size - 2) {
+                val renderedCount = sortTransition.currentItems.size
+                if (shouldLoadMoreCommentRows(lastVisible, renderedCount)) {
                     viewModel.loadMore()
                 }
             }
@@ -303,6 +305,18 @@ fun CommentTab(
                                             size = 18.dp,
                                         )
                                     }
+                                }
+
+                                state.error != null && !state.isEnd -> item(key = "more-retry") {
+                                    Text(
+                                        text = "加载失败，点击重试",
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(onClick = viewModel::loadMore)
+                                            .padding(16.dp),
+                                        style = COUITheme.textStyles.footnote2,
+                                        color = COUITheme.colorScheme.onSurfaceSecondary,
+                                    )
                                 }
 
                                 state.isEnd -> item(key = "end") {

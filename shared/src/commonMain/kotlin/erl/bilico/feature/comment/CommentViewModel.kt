@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import erl.bilico.data.model.Comment
 import erl.bilico.data.model.CommentSort
 import erl.bilico.data.model.UploadedPicture
+import erl.bilico.data.model.isCommentPageEnd
 import erl.bilico.data.repository.CommentRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -31,6 +32,7 @@ class CommentViewModel(
     val state: StateFlow<CommentUiState> = _state.asStateFlow()
 
     private var cursor: String? = null
+    private var hotPage = 1
     private var newestPage = 0
     private var refreshGeneration = 0
     private var messageJob: Job? = null
@@ -54,12 +56,14 @@ class CommentViewModel(
             }
             if (!preserveExisting) {
                 cursor = null
+                hotPage = 1
                 newestPage = 0
             }
             repository.mainComments(oid, null, type, sort, fallbackUpMid = upMid)
                 .onSuccess { page ->
                     if (reqGen != refreshGeneration) return@onSuccess
                     cursor = page.nextOffset
+                    hotPage = 1
                     newestPage = if (sort == CommentSort.New) 1 else 0
                     var mergedItems = page.comments
                     var focusRootId = 0L
@@ -171,10 +175,19 @@ class CommentViewModel(
             return
         }
         val offset = cursor ?: return
+        val nextHotPage = hotPage + 1
         _state.update { it.copy(isLoadingMore = true, error = null) }
         viewModelScope.launch {
-            repository.mainComments(oid, offset, type, current.sort, fallbackUpMid = upMid)
+            repository.mainComments(
+                oid,
+                offset,
+                type,
+                current.sort,
+                fallbackUpMid = upMid,
+                fallbackPage = nextHotPage,
+            )
                 .onSuccess { page ->
+                    hotPage = nextHotPage
                     cursor = page.nextOffset
                     _state.update { state ->
                         val known = state.items.mapTo(HashSet()) { it.id }
@@ -182,13 +195,13 @@ class CommentViewModel(
                         state.copy(
                             items = state.items + fresh,
                             isLoadingMore = false,
-                            isEnd = page.isEnd || page.nextOffset == null || fresh.isEmpty(),
+                            isEnd = isCommentPageEnd(page.isEnd, page.nextOffset, offset, fresh.size),
                             total = if (page.total > 0) page.total else state.total,
                         )
                     }
                 }
                 .onFailure { error ->
-                    _state.update { it.copy(isLoadingMore = false, isEnd = true, error = error.message ?: "评论加载失败") }
+                    _state.update { it.copy(isLoadingMore = false, error = error.message ?: "评论加载失败") }
                 }
         }
     }
