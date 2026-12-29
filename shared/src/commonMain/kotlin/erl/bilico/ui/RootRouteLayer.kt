@@ -503,6 +503,7 @@ private fun RouteContent(
         )
         Route.AppLogin -> LoginScreen(container, nav, appOnly = true)
         Route.AppCredentialLogin -> AppCredentialLoginScreen(container, nav)
+        Route.AppCredentialAccountLogin -> AppCredentialLoginScreen(container, nav, standalone = true)
         Route.WebLogin -> WebLoginScreen(container, nav)
         Route.WebProfileEdit -> WebProfileEditScreen(container, nav)
         is Route.EmoteManager -> EmoteManagerScreen(container, nav, route.url)

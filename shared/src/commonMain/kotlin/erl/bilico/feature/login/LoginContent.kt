@@ -29,6 +29,8 @@ fun LoginContent(
     state: LoginUiState,
     onRefresh: () -> Unit,
     onWebLogin: () -> Unit = {},
+    onAppCredentialLogin: () -> Unit = {},
+    showAppCredentialLogin: Boolean = false,
     appOnly: Boolean = false,
 ) {
     Column(
@@ -98,14 +100,25 @@ fun LoginContent(
                         onClick = onRefresh,
                     )
                 }
+                if (!appOnly && showAppCredentialLogin) {
+                    Button(
+                        onClick = onAppCredentialLogin,
+                        modifier = Modifier.testTag("btn_app_account_login"),
+                    ) {
+                        Text("App 账号登录")
+                    }
+                }
             }
         }
 
         Spacer(Modifier.height(20.dp))
 
         Text(
-            text = if (appOnly) "请使用哔哩哔哩 App 扫码，完成后可使用 App 端推荐" else
-                "支持 App 扫码与网页登录（短信验证码 / 密码），登录后默认 1080P",
+            text = if (appOnly) "请使用哔哩哔哩 App 扫码，完成后可使用 App 端推荐" else if (showAppCredentialLogin) {
+                "支持 App 扫码、网页登录及 App 账号登录（短信验证码 / 密码），登录后默认 1080P"
+            } else {
+                "支持 App 扫码与网页登录，登录后默认 1080P"
+            },
             style = COUITheme.textStyles.footnote2,
             color = COUITheme.colorScheme.onSurfaceVariantSummary,
             textAlign = TextAlign.Center,

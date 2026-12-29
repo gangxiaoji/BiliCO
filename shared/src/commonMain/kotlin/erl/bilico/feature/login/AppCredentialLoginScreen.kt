@@ -51,9 +51,10 @@ import kotlinx.coroutines.launch
 fun AppCredentialLoginScreen(
     container: AppContainer,
     nav: NavState,
+    standalone: Boolean = false,
 ) {
     val account by container.session.account.collectAsStateWithLifecycle()
-    val hasCredential = container.appCredentials.hasCredentialForCurrentAccount()
+    val hasCredential = !standalone && container.appCredentials.hasCredentialForCurrentAccount()
     var editingCredential by remember(account?.mid, hasCredential) { mutableStateOf(!hasCredential) }
     val scope = rememberCoroutineScope()
     val captchaController = rememberBiliWebViewController()
@@ -84,7 +85,7 @@ fun AppCredentialLoginScreen(
         loadingCaptcha = false
     }
 
-    fun requestCaptcha(expectedMid: Long) {
+    fun requestCaptcha(expectedMid: Long?) {
         captchaRequestJob?.cancel()
         captchaRequestVersion += 1L
         val requestVersion = captchaRequestVersion
@@ -95,7 +96,12 @@ fun AppCredentialLoginScreen(
         message = "正在准备短信安全验证…"
         captchaRequestJob = scope.launch {
             try {
-                val challenge = container.appCredentials.prepareSmsCaptcha(expectedMid)
+                val challenge = if (standalone) {
+                    container.appCredentials.prepareSmsCaptchaForAppLogin()
+                } else {
+                    val mid = expectedMid ?: error("当前 BiliCO 账号已变化，请重新开始绑定")
+                    container.appCredentials.prepareSmsCaptcha(mid)
+                }
                 if (requestVersion == captchaRequestVersion) {
                     captchaChallenge = challenge
                     message = "请完成下方滑动验证以发送短信"
@@ -115,7 +121,7 @@ fun AppCredentialLoginScreen(
         }
     }
 
-    SecondaryPage(title = "绑定 App 凭证", onBack = nav::pop) {
+    SecondaryPage(title = if (standalone) "App 账号登录" else "绑定 App 凭证", onBack = nav::pop) {
         item(key = "app-credential-login") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -126,12 +132,17 @@ fun AppCredentialLoginScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text(text = "为当前 BiliCO 账号绑定", style = COUITheme.textStyles.title3)
                     Text(
-                        text = account?.let { "${it.name}（UID ${it.mid}）" } ?: "请先登录 BiliCO",
-                        style = COUITheme.textStyles.body1,
-                        color = COUITheme.colorScheme.onSurface,
+                        text = if (standalone) "登录 App 账号，用于网页授权" else "为当前 BiliCO 账号绑定",
+                        style = COUITheme.textStyles.title3,
                     )
+                    if (!standalone) {
+                        Text(
+                            text = account?.let { "${it.name}（UID ${it.mid}）" } ?: "请先登录 BiliCO",
+                            style = COUITheme.textStyles.body1,
+                            color = COUITheme.colorScheme.onSurface,
+                        )
+                    }
 
                     if (loginChallenge == null && hasCredential && !editingCredential) {
                         Text(
@@ -204,12 +215,16 @@ fun AppCredentialLoginScreen(
                             }
                         }
                         Text(
-                            text = "此凭证独立保存并绑定到上方当前账号；不会替换 BiliCO 的 Cookie 登录态，也不会使用 TV token。密码只用于本次请求，不会保存。",
+                            text = if (standalone) {
+                                "登录成功后会按 UID 自动保存 App access token / CSRF，供网页登录二维码授权使用。它与 BiliCO 的 Cookie 登录态分开保存，不会替换或清除 SESSDATA；密码只用于本次请求，不会保存。"
+                            } else {
+                                "此凭证独立保存并绑定到上方当前账号；不会替换 BiliCO 的 Cookie 登录态，也不会使用 TV token。密码只用于本次请求，不会保存。"
+                            },
                             style = COUITheme.textStyles.footnote2,
                             color = COUITheme.colorScheme.onSurfaceSecondary,
                         )
                         Button(
-                            enabled = !submitting && account != null && container.session.isLoggedIn(),
+                            enabled = !submitting && (standalone || (account != null && container.session.isLoggedIn())),
                             onClick = {
                                 val loginName = username.trim()
                                 val submittedPassword = password
@@ -217,14 +232,22 @@ fun AppCredentialLoginScreen(
                                     message = "请输入账号和密码"
                                     return@Button
                                 }
-                                val expectedMid = account?.mid ?: return@Button
+                                val expectedMid = if (standalone) null else account?.mid ?: return@Button
                                 password = ""
                                 submitting = true
                                 message = "正在安全登录并核对账号…"
                                 scope.launch {
                                     try {
-                                        val credential = container.appCredentials.loginForCurrentAccount(loginName, submittedPassword)
-                                        if (credential.accountMid != expectedMid) {
+                                        val credential = if (standalone) {
+                                            container.appCredentials.loginAppAccount(loginName, submittedPassword)
+                                        } else {
+                                            container.appCredentials.loginForCurrentAccount(loginName, submittedPassword)
+                                        }
+                                        if (standalone) {
+                                            message = "App 账号登录成功，网页授权凭证已按 UID 自动保存。BiliCO Cookie 登录态未更改。"
+                                            showToast(platformContext, "App 授权凭证已保存；BiliCO 登录状态未更改")
+                                            nav.pop()
+                                        } else if (credential.accountMid != expectedMid) {
                                             message = "登录返回账号与当前 BiliCO 账号不匹配，凭证未绑定"
                                         } else {
                                             message = if (hasCredential) "独立 App 凭证已更新" else "独立 App 凭证已绑定"
@@ -249,7 +272,10 @@ fun AppCredentialLoginScreen(
                                 }
                             },
                         ) {
-                            Text(if (submitting) "处理中…" else if (hasCredential) "更新并保存" else "绑定独立凭证")
+                            Text(
+                                if (submitting) "处理中…" else if (standalone) "登录并保存 App 凭证"
+                                else if (hasCredential) "更新并保存" else "绑定独立凭证",
+                            )
                         }
                     } else {
                         val challenge = loginChallenge!!
@@ -259,7 +285,7 @@ fun AppCredentialLoginScreen(
                             style = COUITheme.textStyles.title3,
                         )
                         Text(
-                            text = "验证码将发送至 ${challenge.maskedPhone}。验证完成前不会保存凭证或更改当前登录态。",
+                            text = "验证码将发送至 ${challenge.maskedPhone}。验证完成前不会保存凭证；此流程不会更改 BiliCO Cookie 登录态。",
                             style = COUITheme.textStyles.body1,
                             color = COUITheme.colorScheme.onSurfaceSecondary,
                         )
@@ -275,7 +301,7 @@ fun AppCredentialLoginScreen(
                                     val proof = parseAppCredentialCaptchaResult(rawUrl, captcha)
                                     if (proof == null) {
                                         message = "图形验证结果无效；请重新获取验证"
-                                    } else if (expectedMid == null) {
+                                    } else if (!standalone && expectedMid == null) {
                                         message = "当前账号已变化，请重新开始绑定"
                                     } else if (!submitting) {
                                         submitting = true
@@ -283,12 +309,12 @@ fun AppCredentialLoginScreen(
                                         message = "验证通过，正在发送短信…"
                                         scope.launch {
                                             try {
-                                                pendingSms = container.appCredentials.sendSmsCode(
-                                                    expectedMid,
-                                                    challenge,
-                                                    captcha,
-                                                    proof,
-                                                )
+                                                pendingSms = if (standalone) {
+                                                    container.appCredentials.sendSmsCodeForAppLogin(challenge, captcha, proof)
+                                                } else {
+                                                    val mid = expectedMid ?: error("当前 BiliCO 账号已变化，请重新开始绑定")
+                                                    container.appCredentials.sendSmsCode(mid, challenge, captcha, proof)
+                                                }
                                                 captchaChallenge = null
                                                 message = "短信已发送至 ${challenge.maskedPhone}"
                                             } catch (cancelled: CancellationException) {
@@ -307,8 +333,8 @@ fun AppCredentialLoginScreen(
                             )
                             TextButton(
                                 text = "重新加载验证",
-                                enabled = !loadingCaptcha && !submitting && expectedMid != null,
-                                onClick = { expectedMid?.let(::requestCaptcha) },
+                                enabled = !loadingCaptcha && !submitting && (standalone || expectedMid != null),
+                                onClick = { if (standalone) requestCaptcha(null) else expectedMid?.let(::requestCaptcha) },
                             )
                             TextButton(
                                 text = "复制验证日志",
@@ -327,8 +353,8 @@ fun AppCredentialLoginScreen(
                             )
                             TextButton(
                                 text = "重新获取验证",
-                                enabled = !loadingCaptcha && !submitting && expectedMid != null,
-                                onClick = { expectedMid?.let(::requestCaptcha) },
+                                enabled = !loadingCaptcha && !submitting && (standalone || expectedMid != null),
+                                onClick = { if (standalone) requestCaptcha(null) else expectedMid?.let(::requestCaptcha) },
                             )
                         } else {
                             Column(
@@ -359,17 +385,25 @@ fun AppCredentialLoginScreen(
                                 }
                             }
                             Button(
-                                enabled = !submitting && smsCode.length in 4..12 && expectedMid != null,
+                                enabled = !submitting && smsCode.length in 4..12 && (standalone || expectedMid != null),
                                 onClick = {
-                                    val mid = expectedMid ?: return@Button
                                     val pending = pendingSms ?: return@Button
                                     submitting = true
                                     message = "正在核验短信验证码…"
                                     scope.launch {
                                         try {
-                                            val credential = container.appCredentials.verifySmsCode(mid, pending, smsCode)
-                                            if (credential.accountMid != mid) {
+                                            val credential = if (standalone) {
+                                                container.appCredentials.verifySmsCodeForAppLogin(pending, smsCode)
+                                            } else {
+                                                val mid = expectedMid ?: error("当前 BiliCO 账号已变化；凭证未保存")
+                                                container.appCredentials.verifySmsCode(mid, pending, smsCode)
+                                            }
+                                            if (!standalone && credential.accountMid != expectedMid) {
                                                 message = "验证返回账号与当前 BiliCO 账号不匹配；凭证未保存"
+                                            } else if (standalone) {
+                                                message = "App 账号登录成功，网页授权凭证已按 UID 自动保存。BiliCO Cookie 登录态未更改。"
+                                                showToast(platformContext, "App 授权凭证已保存；BiliCO 登录状态未更改")
+                                                nav.pop()
                                             } else {
                                                 message = if (hasCredential) "独立 App 凭证已更新" else "独立 App 凭证已绑定"
                                                 nav.pop()
@@ -388,12 +422,12 @@ fun AppCredentialLoginScreen(
                                     }
                                 },
                             ) {
-                                Text(if (submitting) "处理中…" else "验证并绑定")
+                                Text(if (submitting) "处理中…" else if (standalone) "验证并保存 App 凭证" else "验证并绑定")
                             }
                             TextButton(
                                 text = "重新获取短信",
-                                enabled = !submitting && expectedMid != null,
-                                onClick = { expectedMid?.let(::requestCaptcha) },
+                                enabled = !submitting && (standalone || expectedMid != null),
+                                onClick = { if (standalone) requestCaptcha(null) else expectedMid?.let(::requestCaptcha) },
                             )
                         }
                         TextButton(

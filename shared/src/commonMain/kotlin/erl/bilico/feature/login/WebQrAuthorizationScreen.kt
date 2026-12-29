@@ -9,6 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -33,7 +34,9 @@ fun WebQrAuthorizationScreen(
     onPendingWebQrScanHandled: () -> Unit,
 ) {
     val account by container.session.account.collectAsStateWithLifecycle()
-    val hasAppCredential = container.appCredentials.hasCredentialForCurrentAccount()
+    val appCredentialSupported = container.appCredentials.supportsAppCredentialLogin()
+    val hasAppCredential = rememberSaveable { mutableStateOf(false) }
+    val checkingAppCredential = remember { mutableStateOf(true) }
     val autoScanStarted = rememberSaveable { mutableStateOf(false) }
     val viewModel: WebQrAuthorizationViewModel = viewModel {
         WebQrAuthorizationViewModel(
@@ -47,12 +50,15 @@ fun WebQrAuthorizationScreen(
     DisposableEffect(viewModel) {
         onDispose { viewModel.stop() }
     }
-    LaunchedEffect(account?.mid, launchWebQrScanner) {
+    LaunchedEffect(account?.mid, nav.stack.size) {
+        checkingAppCredential.value = true
+        hasAppCredential.value = appCredentialSupported && container.appCredentials.hasCredentialForAuthorization()
+        checkingAppCredential.value = false
+    }
+    LaunchedEffect(account?.mid, hasAppCredential.value, launchWebQrScanner) {
         if (
             !autoScanStarted.value &&
-            account != null &&
-            container.session.isLoggedIn() &&
-            hasAppCredential &&
+            hasAppCredential.value &&
             launchWebQrScanner != null
         ) {
             autoScanStarted.value = true
@@ -79,7 +85,7 @@ fun WebQrAuthorizationScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "用当前账号授权其他网页",
+                        text = "用 App 授权账号登录其他网页",
                         style = COUITheme.textStyles.title3,
                     )
                     Text(
@@ -88,27 +94,46 @@ fun WebQrAuthorizationScreen(
                         color = COUITheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "需先绑定与当前账号匹配的独立 App 凭证。扫描后会先展示授权网页、应用和账号信息；只有你确认后才会授权，不会更改 BiliCO 当前登录账号。",
+                        text = "先在普通登录页使用 App 账号登录，凭证会按 UID 自动保存；也可绑定当前 BiliCO 账号的 App 凭证。扫描后会展示目标网页、应用和授权 UID，只有你确认后才会授权。此操作不会替换 BiliCO 的 Cookie 登录态。",
                         style = COUITheme.textStyles.footnote2,
                         color = COUITheme.colorScheme.onSurfaceSecondary,
                     )
-                    if (account == null || !container.session.isLoggedIn()) {
+                    if (checkingAppCredential.value) {
                         Text(
-                            text = "请先登录 BiliCO，再使用当前账号授权网页。",
+                            text = "正在检查已保存的 App 授权凭证…",
+                            style = COUITheme.textStyles.footnote2,
+                            color = COUITheme.colorScheme.onSurfaceSecondary,
+                        )
+                    } else if (!appCredentialSupported) {
+                        Text(
+                            text = "App 授权登录仅支持 Android。",
+                            style = COUITheme.textStyles.footnote2,
+                            color = COUITheme.colorScheme.error,
+                        )
+                    } else if (!hasAppCredential.value) {
+                        Text(
+                            text = "尚无可用的 App 授权凭证，请先登录 App 账号或绑定当前账号。",
                             style = COUITheme.textStyles.footnote2,
                             color = COUITheme.colorScheme.error,
                         )
                     }
-                    Button(onClick = { nav.push(Route.AppCredentialLogin) }) {
-                        Text(if (hasAppCredential) "重新绑定独立 App 凭证" else "绑定独立 App 凭证")
+                    if (appCredentialSupported) {
+                        Button(onClick = { nav.push(Route.AppCredentialAccountLogin) }) {
+                            Text(if (hasAppCredential.value) "切换 App 授权账号" else "登录 App 账号")
+                        }
+                        if (account != null && container.session.isLoggedIn()) {
+                            Button(onClick = { nav.push(Route.AppCredentialLogin) }) {
+                                Text("绑定当前 BiliCO 账号 App 凭证")
+                            }
+                        }
                     }
                     Button(
                         onClick = {
-                            if (account != null && container.session.isLoggedIn() && hasAppCredential) {
+                            if (hasAppCredential.value) {
                                 launchWebQrScanner?.invoke()
                             }
                         },
-                        enabled = account != null && container.session.isLoggedIn() && hasAppCredential,
+                        enabled = !checkingAppCredential.value && hasAppCredential.value,
                     ) {
                         Text(if (autoScanStarted.value) "重新扫描" else "开始扫描")
                     }
