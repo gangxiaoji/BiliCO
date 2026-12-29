@@ -13,6 +13,7 @@ class CommentPaginationLogicTest {
         assertEquals(2, parseLegacyHotCommentPage(legacyHotCommentCursor(2)))
         assertEquals(3, parseLegacyHotCommentPage(legacyHotCommentCursor(3)))
         assertNull(parseLegacyHotCommentPage("CAEiAggC"))
+        assertNull(parseLegacyHotCommentPage("CAEaADIDCLUa"))
         assertNull(parseLegacyHotCommentPage("legacy-hot-page:0"))
     }
 
@@ -32,6 +33,14 @@ class CommentPaginationLogicTest {
                 nextOffset = "legacy-hot-page:3",
                 requestedOffset = "legacy-hot-page:2",
                 freshCount = 0,
+            ),
+        )
+        assertFalse(
+            isCommentPageEnd(
+                pageIsEnd = false,
+                nextOffset = "CAEaDgoMkN2eo8cJ8K3Yo8cJMgMIiRo=",
+                requestedOffset = "CAEaADIDCLUa",
+                freshCount = 18,
             ),
         )
         assertTrue(isCommentPageEnd(false, "same", "same", 0))

@@ -73,14 +73,18 @@ class CommentRepository(
                     },
                 )
             }
-            val response = runCatching {
+            val responseResult = runCatching {
                 val keys = wbi.getKeys()
                 api.mainComments(WbiUtils.sign(params, keys.first, keys.second))
-            }.getOrNull()
+            }
+            val response = responseResult.getOrNull()
 
-            if (response != null && response.code == 0 && response.data?.hasContent() == true) {
+            if (response?.code == 0 && response.data != null) {
                 val page = response.data.toPage(fallbackUpMid = fallbackUpMid)
-                if (sort == CommentSort.Hot && page.nextOffset == null && page.total > page.comments.size) {
+                if (
+                    sort == CommentSort.Hot &&
+                    (!response.data.hasContent() || (page.nextOffset == null && page.total > page.comments.size))
+                ) {
                     legacyCommentsPage(
                         oid = oid,
                         type = type,
@@ -91,7 +95,7 @@ class CommentRepository(
                 } else {
                     page
                 }
-            } else {
+            } else if (sort == CommentSort.Hot) {
                 legacyCommentsPage(
                     oid = oid,
                     type = type,
@@ -99,45 +103,12 @@ class CommentRepository(
                     page = fallbackPage,
                     fallbackUpMid = fallbackUpMid,
                 )
+            } else if (response?.code == 0) {
+                CommentPage(emptyList(), null, true, 0)
+            } else {
+                responseResult.exceptionOrNull()?.let { throw it }
+                error(response?.let { it.message.ifBlank { "最新评论加载失败(${it.code})" } } ?: "最新评论加载失败")
             }
-        }
-    }
-
-    /**
-     * 按时间翻页：`reply/wbi/main` 的 `mode=2` 只回一页，第二页起改走旧版 `x/v2/reply` 的
-     * `pn` 分页（`sort=0`），否则「最新」列表会在 20 条之后直接断掉。
-     */
-    suspend fun newestPage(
-        oid: Long,
-        page: Int,
-        type: Int = 1,
-        pageSize: Int = 20,
-        fallbackUpMid: Long = 0L,
-    ): Result<CommentPage> = withContext(ioDispatcher) {
-        runCatching {
-            buvid.ensure()
-            val response = api.legacyComments(
-                mapOf(
-                    "oid" to oid.toString(),
-                    "type" to type.toString(),
-                    "pn" to page.coerceAtLeast(1).toString(),
-                    "ps" to pageSize.toString(),
-                    "sort" to "0",
-                ),
-            )
-            if (response.code != 0) {
-                error(response.message.ifBlank { "评论加载失败(${response.code})" })
-            }
-            val data = response.data ?: return@runCatching CommentPage(emptyList(), null, true, 0)
-            val upMid = data.upper?.mid?.takeIf { it > 0L } ?: fallbackUpMid
-            val items = data.replies.orEmpty().distinctBy { it.rpid }
-            val total = maxOf(data.page.acount, data.page.count, items.size)
-            CommentPage(
-                comments = items.map { it.toComment(upMid = upMid) },
-                nextOffset = null,
-                isEnd = items.isEmpty() || page * pageSize >= total,
-                total = total,
-            )
         }
     }
 

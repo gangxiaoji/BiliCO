@@ -33,7 +33,7 @@ class CommentViewModel(
 
     private var cursor: String? = null
     private var hotPage = 1
-    private var newestPage = 0
+    private var newestCursor: String? = null
     private var refreshGeneration = 0
     private var messageJob: Job? = null
     private var targetHandled = false
@@ -57,14 +57,14 @@ class CommentViewModel(
             if (!preserveExisting) {
                 cursor = null
                 hotPage = 1
-                newestPage = 0
+                newestCursor = null
             }
             repository.mainComments(oid, null, type, sort, fallbackUpMid = upMid)
                 .onSuccess { page ->
                     if (reqGen != refreshGeneration) return@onSuccess
                     cursor = page.nextOffset
                     hotPage = 1
-                    newestPage = if (sort == CommentSort.New) 1 else 0
+                    newestCursor = page.nextOffset.takeIf { sort == CommentSort.New }
                     var mergedItems = page.comments
                     var focusRootId = 0L
                     var pendingReplyDialog: PendingReplyTarget? = null
@@ -121,12 +121,7 @@ class CommentViewModel(
                             isSwitchingSort = false,
                             isLoadingMore = false,
                             renderedSort = sort,
-                            // 按时间那一页的 is_end 不可信，按总条数判断还有没有下一页。
-                            isEnd = if (sort == CommentSort.New) {
-                                page.comments.size >= page.total
-                            } else {
-                                page.isEnd || page.nextOffset == null
-                            },
+                            isEnd = page.isEnd || page.nextOffset.isNullOrBlank(),
                             total = maxOf(page.total, mergedItems.size),
                             focusRootId = focusRootId,
                             pendingReplyDialog = pendingReplyDialog,
@@ -207,19 +202,19 @@ class CommentViewModel(
     }
 
     private fun loadNewestMore() {
-        val nextPage = newestPage + 1
+        val offset = newestCursor ?: return
         _state.update { it.copy(isLoadingMore = true, error = null) }
         viewModelScope.launch {
-            repository.newestPage(oid, nextPage, type, fallbackUpMid = upMid)
+            repository.mainComments(oid, offset, type, CommentSort.New, fallbackUpMid = upMid)
                 .onSuccess { page ->
-                    newestPage = nextPage
+                    newestCursor = page.nextOffset
                     _state.update { state ->
                         val known = state.items.mapTo(HashSet()) { it.id }
                         val fresh = page.comments.filter { it.id !in known }
                         state.copy(
                             items = state.items + fresh,
                             isLoadingMore = false,
-                            isEnd = page.isEnd || fresh.isEmpty(),
+                            isEnd = isCommentPageEnd(page.isEnd, page.nextOffset, offset, fresh.size),
                             total = if (page.total > 0) page.total else state.total,
                         )
                     }

@@ -56,10 +56,18 @@ internal suspend fun resolvePreviewMatchedComment(
     }
 
     // 部分视频动态的外露评论来自近期关注好友或刚发布的新评，补查最新评论前两页。
+    var newestOffset: String? = null
     for (page in 1..MAX_NEWEST_PAGES) {
-        val newest = repository.newestPage(oid, page, type, fallbackUpMid = upMid).getOrNull() ?: break
+        val newest = repository.mainComments(
+            oid,
+            newestOffset,
+            type,
+            CommentSort.New,
+            fallbackUpMid = upMid,
+        ).getOrNull() ?: break
         inspectBatch(newest.comments)?.let { return it }
-        if (newest.isEnd || newest.comments.isEmpty()) break
+        newestOffset = newest.nextOffset
+        if (newest.isEnd || newestOffset.isNullOrBlank() || newest.comments.isEmpty()) break
     }
 
     // 热评外露有时是高赞楼中楼且未落在主楼前 2~3 条预览里，补查首屏热门主楼的楼中楼首屏。
