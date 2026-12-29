@@ -68,7 +68,7 @@ fun WebQrAuthorizationDialog(
                             color = colors.onSurfaceSecondary,
                         )
                     }
-                    Text(text = "当前账号：${state.accountName}（UID ${state.accountMid}）", style = textStyles.body2)
+                    Text(text = "授权账号：${state.accountName}（UID ${state.accountMid}）", style = textStyles.body2)
                     if (!scene.location.isNullOrBlank()) {
                         Text(
                             text = "网页显示的位置：${scene.location}",
@@ -114,7 +114,7 @@ fun WebQrAuthorizationDialog(
                         )
                     } else {
                         Text(
-                            text = "确认后只授权该 B 站网页端；不会替换 BiliCO 当前登录账号。",
+                            text = "确认后只授权该 B 站网页端；不会更改 BiliCO Cookie 登录状态。",
                             style = textStyles.footnote2,
                             color = colors.onSurfaceSecondary,
                         )

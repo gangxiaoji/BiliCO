@@ -15,6 +15,7 @@ data class AppCredential(
 
 /** Android stores this record encrypted with an Android Keystore key in no-backup storage. */
 expect class AppCredentialVault(context: PlatformContext) {
+    val isSupported: Boolean
     fun read(accountMid: Long): AppCredential?
     fun write(credential: AppCredential)
     fun remove(accountMid: Long)

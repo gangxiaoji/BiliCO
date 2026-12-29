@@ -212,6 +212,7 @@ fun MeScreen(
                 LoginSection(
                     container = container,
                     onWebLogin = { nav.push(Route.WebLogin) },
+                    onAppCredentialLogin = { nav.push(Route.AppCredentialAccountLogin) },
                 )
             }
         } else {
@@ -582,6 +583,7 @@ private fun EntryRow(
 private fun LoginSection(
     container: AppContainer,
     onWebLogin: () -> Unit,
+    onAppCredentialLogin: () -> Unit,
 ) {
     val loginViewModel: LoginViewModel = viewModel {
         LoginViewModel(container.session)
@@ -594,6 +596,8 @@ private fun LoginSection(
         state = loginState,
         onRefresh = loginViewModel::refreshQr,
         onWebLogin = onWebLogin,
+        onAppCredentialLogin = onAppCredentialLogin,
+        showAppCredentialLogin = container.appCredentials.supportsAppCredentialLogin(),
     )
 }
 

@@ -1,6 +1,7 @@
 package erl.bilico.data.network
 
 import erl.bilico.data.session.AppCredential
+import erl.bilico.data.session.appCredentialAuthorizationCandidates
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
@@ -90,6 +91,33 @@ class WebQrAuthSecurityTest {
                 stored.copy(accessToken = "bad;token"),
                 "buvid3-device-value",
             ),
+        )
+    }
+
+    @Test
+    fun standaloneAppAuthorizationUsesItsOwnUidWithoutCookieAccount() {
+        val stored = AppCredential(
+            accountMid = 42L,
+            accessToken = "private-app-access-token",
+            refreshToken = "private-app-refresh-token",
+            csrf = "private-app-csrf",
+            expiresAtEpochSeconds = 4_000_000_000L,
+        )
+        val credentials = assertNotNull(
+            buildWebQrAuthCredentials(
+                accountMid = stored.accountMid,
+                accountName = "App 授权账号",
+                appCredential = stored,
+                buvid = "buvid3-device-value",
+            ),
+        )
+
+        assertEquals(42L, credentials.accountMid)
+        assertEquals("App 授权账号", credentials.accountName)
+        assertEquals(listOf(42L), appCredentialAuthorizationCandidates(activeMid = 42L, cookieAccountMid = null))
+        assertEquals(
+            listOf(42L, 99L),
+            appCredentialAuthorizationCandidates(activeMid = 42L, cookieAccountMid = 99L),
         )
     }
 

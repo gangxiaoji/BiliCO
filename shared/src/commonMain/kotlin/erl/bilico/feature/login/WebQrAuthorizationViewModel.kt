@@ -53,32 +53,28 @@ class WebQrAuthorizationViewModel(
             resetWithError("仅支持 B 站网页登录二维码")
             return
         }
-        val account = session.account.value
-        if (account == null || !session.isLoggedIn() || session.mid() != account.mid) {
-            resetWithError("请先登录 BiliCO，再扫描网页登录授权二维码")
-            return
-        }
-
         requestJob?.cancel()
         activeKey = loginCode.key
         activeCredentials = null
         _state.value = WebQrAuthUiState(
             stage = WebQrAuthStage.LOADING,
-            accountMid = account.mid,
-            accountName = account.name,
             statusMessage = "正在读取网页授权信息…",
         )
         requestJob = viewModelScope.launch {
             try {
                 val credentials = currentCredentials()
                 if (credentials == null) {
-                    resetWithError("请先为当前 BiliCO 账号绑定独立 App 凭证")
+                    resetWithError("请先在登录页使用 App 账号登录，或为当前账号绑定独立 App 凭证")
                     return@launch
                 }
                 activeCredentials = credentials
+                _state.value = _state.value.copy(
+                    accountMid = credentials.accountMid,
+                    accountName = credentials.accountName,
+                )
                 val scene = api.loadScene(loginCode.key, credentials)
                 if (!isCurrentSession(credentials)) {
-                    resetWithError("BiliCO 当前账号已变化，请重新扫描授权二维码")
+                    resetWithError("App 授权账号已变化，请重新扫描授权二维码")
                     return@launch
                 }
                 val selected = if (scene.requiresEnvironment && scene.environments.size == 1) {
@@ -97,7 +93,7 @@ class WebQrAuthorizationViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: AppCredentialAuthException) {
-                resetWithError(error.message ?: "App 凭证失效，请重新绑定")
+                resetWithError(error.message ?: "App 凭证失效，请重新登录或绑定")
             } catch (error: WebQrAuthException) {
                 resetWithError(error.message ?: "授权请求失败，请稍后重试")
             } catch (_: Exception) {
@@ -170,7 +166,7 @@ class WebQrAuthorizationViewModel(
         val credentials = activeCredentials ?: return
         val scene = current.scene ?: return
         if (!isCurrentSession(credentials)) {
-            resetWithError("BiliCO 当前账号已变化，请重新扫描授权二维码")
+            resetWithError("App 授权账号已变化，请重新扫描授权二维码")
             return
         }
         _state.value = current.copy(
@@ -217,22 +213,20 @@ class WebQrAuthorizationViewModel(
     }
 
     private suspend fun currentCredentials(): WebQrAuthCredentials? {
-        val account = session.account.value ?: return null
-        if (!session.isLoggedIn() || session.mid() != account.mid) return null
         val appCredential = appCredentials.currentCredentialForAuthorization() ?: return null
         return buildWebQrAuthCredentials(
-            accountMid = account.mid,
-            accountName = account.name,
+            accountMid = appCredential.accountMid,
+            accountName = session.account.value
+                ?.takeIf { session.isLoggedIn() && session.mid() == appCredential.accountMid && it.mid == appCredential.accountMid }
+                ?.name
+                ?: "App 授权账号",
             appCredential = appCredential,
-            buvid = session.webCookies()["buvid3"].orEmpty(),
+            buvid = session.ensureBuvid(),
         )
     }
 
     private fun isCurrentSession(credentials: WebQrAuthCredentials): Boolean =
-        session.isLoggedIn() &&
-            session.mid() == credentials.accountMid &&
-            session.account.value?.mid == credentials.accountMid &&
-            appCredentials.matchesCurrentCredential(credentials.accountMid, credentials.appAccessToken)
+        appCredentials.matchesCurrentCredential(credentials.accountMid, credentials.appAccessToken)
 
     private fun resetWithError(message: String) {
         requestJob = null

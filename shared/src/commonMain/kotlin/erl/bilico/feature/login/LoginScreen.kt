@@ -50,6 +50,8 @@ fun LoginScreen(
                 state = state,
                 onRefresh = viewModel::refreshQr,
                 onWebLogin = { nav.push(Route.WebLogin) },
+                onAppCredentialLogin = { nav.push(Route.AppCredentialAccountLogin) },
+                showAppCredentialLogin = container.appCredentials.supportsAppCredentialLogin(),
                 appOnly = appOnly,
             )
         }

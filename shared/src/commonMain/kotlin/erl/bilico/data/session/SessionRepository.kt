@@ -74,6 +74,11 @@ class SessionRepository(
 
     fun webCookies(): Map<String, String> = cookies.snapshot()
 
+    suspend fun ensureBuvid(): String {
+        buvid.ensure()
+        return cookies.get("buvid3").orEmpty()
+    }
+
     suspend fun generateQr(): Result<QrLogin> = runCatching {
         val tvAttempt = runCatching {
             val params = AppSignUtils.signForAndroidQrLogin(

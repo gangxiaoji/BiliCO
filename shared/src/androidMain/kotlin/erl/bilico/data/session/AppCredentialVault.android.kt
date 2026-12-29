@@ -13,6 +13,7 @@ import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
 actual class AppCredentialVault actual constructor(context: PlatformContext) {
+    actual val isSupported: Boolean = true
     private val appContext = context.androidContext
     private val alias = "bilico.webqr.app-credential.v1"
     private val lock = Any()
