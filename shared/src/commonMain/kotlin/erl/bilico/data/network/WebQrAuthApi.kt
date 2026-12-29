@@ -39,7 +39,10 @@ interface WebQrAuthApi {
     )
 }
 
-class WebQrAuthException(val code: Int) : Exception(safeWebQrAuthErrorMessage(code))
+class WebQrAuthException(
+    val code: Int,
+    val requestStage: WebQrAuthRequestStage? = null,
+) : Exception(safeWebQrAuthErrorMessage(code, requestStage))
 
 internal class WebQrAuthApiImpl(
     private val http: HttpClient,
@@ -54,18 +57,29 @@ internal class WebQrAuthApiImpl(
             signed.forEach { (key, value) -> parameter(key, value) }
             authHeaders(credentials)
         }
-        ensureSafeResponse(checkResponse, "/x/passport-login/web/qrcode/check")
+        ensureSafeResponse(
+            checkResponse,
+            "/x/passport-login/web/qrcode/check",
+            WebQrAuthRequestStage.CHECK,
+        )
         val checkBody = checkResponse.body<WebQrAuthBaseResponse>()
-        if (checkBody.code != 0) throw WebQrAuthException(checkBody.code)
+        if (checkBody.code != 0) throw WebQrAuthException(checkBody.code, WebQrAuthRequestStage.CHECK)
 
         val sceneResponse = http.get("$WEB_QR_PASSPORT_BASE/x/passport-login/web/qrcode/scene") {
             signed.forEach { (key, value) -> parameter(key, value) }
             authHeaders(credentials)
         }
-        ensureSafeResponse(sceneResponse, "/x/passport-login/web/qrcode/scene")
+        ensureSafeResponse(
+            sceneResponse,
+            "/x/passport-login/web/qrcode/scene",
+            WebQrAuthRequestStage.SCENE,
+        )
         val response = sceneResponse.body<WebQrAuthSceneResponse>()
-        if (response.code != 0) throw WebQrAuthException(response.code)
-        return response.data?.toScene() ?: throw WebQrAuthException(Int.MIN_VALUE)
+        if (response.code != 0) throw WebQrAuthException(response.code, WebQrAuthRequestStage.SCENE)
+        return response.data?.toScene() ?: throw WebQrAuthException(
+            Int.MIN_VALUE,
+            WebQrAuthRequestStage.SCENE,
+        )
     }
 
     override suspend fun confirm(
@@ -94,9 +108,13 @@ internal class WebQrAuthApiImpl(
         ) {
             authHeaders(credentials)
         }
-        ensureSafeResponse(response, "/x/passport-login/web/qrcode/confirm")
+        ensureSafeResponse(
+            response,
+            "/x/passport-login/web/qrcode/confirm",
+            WebQrAuthRequestStage.CONFIRM,
+        )
         val body = response.body<WebQrAuthBaseResponse>()
-        if (body.code != 0) throw WebQrAuthException(body.code)
+        if (body.code != 0) throw WebQrAuthException(body.code, WebQrAuthRequestStage.CONFIRM)
     }
 
     private fun requireValidKey(key: String) {
@@ -109,11 +127,9 @@ internal class WebQrAuthApiImpl(
         credentials: WebQrAuthCredentials,
         extra: Map<String, String>,
     ): Map<String, String> {
-        val deviceId = credentials.buvid.ifBlank { "0" }
         val base = mapOf(
             "access_key" to credentials.appAccessToken,
             "build" to "8430300",
-            "buvid" to deviceId,
             "csrf" to credentials.csrf,
             "disable_rcmd" to "0",
             "mobi_app" to "android",
@@ -132,7 +148,11 @@ internal class WebQrAuthApiImpl(
         header("buvid", credentials.buvid)
     }
 
-    private fun ensureSafeResponse(response: HttpResponse, expectedPath: String) {
+    private fun ensureSafeResponse(
+        response: HttpResponse,
+        expectedPath: String,
+        requestStage: WebQrAuthRequestStage,
+    ) {
         val url = response.request.url
         val effectivePort = if (url.port == DEFAULT_PORT) url.protocol.defaultPort else url.port
         val allowed = isAllowedWebQrAuthEndpoint(
@@ -142,7 +162,7 @@ internal class WebQrAuthApiImpl(
             path = url.encodedPath,
         )
         if (!allowed || !response.status.isSuccess() || url.encodedPath != expectedPath) {
-            throw WebQrAuthException(Int.MIN_VALUE)
+            throw WebQrAuthException(Int.MIN_VALUE, requestStage)
         }
     }
 }
@@ -185,7 +205,9 @@ internal data class WebQrAuthScenePayload(
                 ?: return@mapNotNull null
             WebQrAuthEnvironment(key = key, description = description)
         }
-        if (requiresEnvironment && choices.isEmpty()) throw WebQrAuthException(Int.MIN_VALUE)
+        if (requiresEnvironment && choices.isEmpty()) {
+            throw WebQrAuthException(Int.MIN_VALUE, WebQrAuthRequestStage.SCENE)
+        }
         val title = app?.title?.takeIf { it.isNotBlank() }
             ?: app?.name?.takeIf { it.isNotBlank() }
             ?: "哔哩哔哩网页端"

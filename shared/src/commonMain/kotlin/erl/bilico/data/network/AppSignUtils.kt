@@ -47,7 +47,18 @@ object AppSignUtils {
         signEncoded(params + ("appkey" to TV_APP_KEY), TV_APP_SEC)
 
     fun signForAndroidQrLogin(params: Map<String, String>): Map<String, String> =
-        signEncoded(params + ("appkey" to ANDROID_LOGIN_APP_KEY), ANDROID_LOGIN_APP_SEC)
+        signForAndroidQrLoginAt(params, getTimestamp())
+
+    internal fun signForAndroidQrLoginAt(
+        params: Map<String, String>,
+        timestampSeconds: Long,
+    ): Map<String, String> = signEncoded(
+        (params - "sign") + mapOf(
+            "appkey" to ANDROID_LOGIN_APP_KEY,
+            "ts" to timestampSeconds.toString(),
+        ),
+        ANDROID_LOGIN_APP_SEC,
+    )
 
     /** Phone Passport password/SMS requests use the normal Android app profile; QR auth keeps its own key. */
     fun signForAndroidPhonePassport(params: Map<String, String>): Map<String, String> =

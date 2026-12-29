@@ -271,4 +271,20 @@ class WebQrAuthSecurityTest {
         assertTrue(messages.last().contains("B 站官方客户端或网页登录"))
         assertTrue(messages.last().contains("凭证未保存"))
     }
+
+    @Test
+    fun webQrServerErrorsIdentifyRequestStageWithoutEchoingSensitiveInputs() {
+        val checkMessage = safeWebQrAuthErrorMessage(-400, WebQrAuthRequestStage.CHECK)
+        val sceneMessage = safeWebQrAuthErrorMessage(-400, WebQrAuthRequestStage.SCENE)
+        val confirmMessage = safeWebQrAuthErrorMessage(-400, WebQrAuthRequestStage.CONFIRM)
+
+        assertEquals("检查二维码授权状态失败（错误码 -400）", checkMessage)
+        assertEquals("读取网页授权场景失败（错误码 -400）", sceneMessage)
+        assertEquals("提交授权确认失败（错误码 -400）", confirmMessage)
+        listOf(checkMessage, sceneMessage, confirmMessage).forEach { message ->
+            assertFalse(message.contains(validKey))
+            assertFalse(message.contains("access_key"))
+            assertFalse(message.contains("verify_code"))
+        }
+    }
 }

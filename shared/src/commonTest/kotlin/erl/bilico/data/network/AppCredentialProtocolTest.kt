@@ -38,6 +38,37 @@ class AppCredentialProtocolTest {
     }
 
     @Test
+    fun webQrSignatureIncludesTimestampAndKeepsEmptyFieldsInCanonicalAndFormData() {
+        val signed = AppSignUtils.signForAndroidQrLoginAt(
+            mapOf(
+                "env_key" to "",
+                "verify_code" to "",
+                "verify_key" to "",
+            ),
+            timestampSeconds = 1_700_000_000L,
+        )
+
+        assertEquals(AppSignUtils.ANDROID_LOGIN_APP_KEY, signed["appkey"])
+        assertEquals("1700000000", signed["ts"])
+        val canonical = listOf(
+            "appkey=${AppSignUtils.ANDROID_LOGIN_APP_KEY}",
+            "env_key=",
+            "ts=1700000000",
+            "verify_code=",
+            "verify_key=",
+        ).joinToString("&")
+        assertEquals(md5Hex(canonical + "2653583c8873dea268ab9386918b1d65"), signed["sign"])
+
+        val encodedForm = Parameters.build {
+            signed.forEach { (key, value) -> append(key, value) }
+        }.formUrlEncode()
+        assertContains(encodedForm, "env_key=")
+        assertContains(encodedForm, "verify_code=")
+        assertContains(encodedForm, "verify_key=")
+        assertContains(encodedForm, "ts=1700000000")
+    }
+
+    @Test
     fun passwordLoginSeparatesBuvidFromPassportDeviceIdentifiers() {
         val buvid = "buvid3_1234567890ABCDEFG"
         val deviceId = "0123456789abcdef0123456789abcdef00"
