@@ -1,5 +1,6 @@
 package erl.bilico
 
+import android.animation.ValueAnimator
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -11,8 +12,13 @@ import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Size
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -21,11 +27,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -34,6 +44,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import erl.bilico.platform.generateQrCodeBitmap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class WebQrScannerActivity : ComponentActivity() {
@@ -42,7 +53,11 @@ class WebQrScannerActivity : ComponentActivity() {
     private lateinit var statusText: TextView
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private val resultDelivered = AtomicBoolean(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var cameraProvider: ProcessCameraProvider? = null
+    private var activeCamera: Camera? = null
+    private var scanHintRunnable: Runnable? = null
+    private var lastScanFailureMessageAt = 0L
     private val scanner: BarcodeScanner by lazy {
         val options = BarcodeScannerOptions.Builder()
             .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
@@ -79,6 +94,12 @@ class WebQrScannerActivity : ComponentActivity() {
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             implementationMode = PreviewView.ImplementationMode.PERFORMANCE
+            setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    focusAt(event.x, event.y, notifyUser = true)
+                }
+                true
+            }
         }
         rootView.addView(
             previewView,
@@ -150,10 +171,13 @@ class WebQrScannerActivity : ComponentActivity() {
 
         statusText = TextView(this).apply {
             setTextColor(Color.WHITE)
-            textSize = 15f
+            textSize = 14f
             gravity = Gravity.CENTER
-            setPadding(24, 18, 24, 18)
-            setBackgroundColor(0x99000000.toInt())
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = GradientDrawable().apply {
+                setColor(0x99000000.toInt())
+                cornerRadius = dp(12).toFloat()
+            }
             visibility = View.GONE
         }
         rootView.addView(
@@ -161,8 +185,12 @@ class WebQrScannerActivity : ComponentActivity() {
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER,
-            ),
+                Gravity.TOP,
+            ).apply {
+                topMargin = dp(108)
+                marginStart = dp(24)
+                marginEnd = dp(24)
+            },
         )
 
         val cardButton = createScannerActionButton("我的名片", android.R.drawable.ic_menu_myplaces) {
@@ -170,6 +198,8 @@ class WebQrScannerActivity : ComponentActivity() {
         }
         val galleryButton = createScannerActionButton("相册", android.R.drawable.ic_menu_gallery) {
             cameraProvider?.unbindAll()
+            activeCamera = null
+            cancelScanHint()
             galleryPickerLauncher.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
             )
@@ -326,13 +356,31 @@ class WebQrScannerActivity : ComponentActivity() {
                     it.surfaceProvider = previewView.surfaceProvider
                 }
                 val analysis = ImageAnalysis.Builder()
+                    .setResolutionSelector(
+                        ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                ResolutionStrategy(
+                                    Size(1280, 720),
+                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                                ),
+                            )
+                            .build(),
+                    )
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                     .also { useCase -> useCase.setAnalyzer(cameraExecutor, ::analyzeFrame) }
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-                statusMessage?.let(::showStatus)
+                activeCamera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                previewView.post {
+                    if (previewView.width > 0 && previewView.height > 0) {
+                        focusAt(previewView.width / 2f, previewView.height / 2f, notifyUser = false)
+                    }
+                }
+                showStatus(statusMessage ?: "正在识别二维码…点按二维码可对焦")
+                scheduleScanHint()
             }.onFailure {
+                activeCamera = null
+                cancelScanHint()
                 showStatus("无法启动相机，请稍后重试")
             }
         }, ContextCompat.getMainExecutor(this))
@@ -380,6 +428,7 @@ class WebQrScannerActivity : ComponentActivity() {
             scanner.process(InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees))
         } catch (_: Exception) {
             proxy.close()
+            ContextCompat.getMainExecutor(this).execute(::showScanFailure)
             return
         }
         task
@@ -389,11 +438,58 @@ class WebQrScannerActivity : ComponentActivity() {
                 }?.rawValue
                 if (value != null) deliverQrValue(value)
             }
+            .addOnFailureListener(ContextCompat.getMainExecutor(this)) {
+                showScanFailure()
+            }
             .addOnCompleteListener { proxy.close() }
+    }
+
+    private fun focusAt(x: Float, y: Float, notifyUser: Boolean) {
+        val camera = activeCamera ?: return
+        val point = previewView.meteringPointFactory.createPoint(x, y)
+        val action = FocusMeteringAction.Builder(
+            point,
+            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
+        ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+        val focusFuture = camera.cameraControl.startFocusAndMetering(action)
+        focusFuture.addListener({
+            val focusSucceeded = runCatching { focusFuture.get().isFocusSuccessful }.getOrDefault(false)
+            if (notifyUser) {
+                showStatus(
+                    if (focusSucceeded) "已重新对焦，继续识别二维码…"
+                    else "对焦未完成，请调整距离；也可从相册选择二维码",
+                )
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun scheduleScanHint() {
+        cancelScanHint()
+        val hint = Runnable {
+            if (!resultDelivered.get() && !isFinishing && !isDestroyed) {
+                showStatus("暂未识别到二维码：请靠近一些或点按二维码对焦，也可改用相册")
+            }
+        }
+        scanHintRunnable = hint
+        mainHandler.postDelayed(hint, 8_000L)
+    }
+
+    private fun cancelScanHint() {
+        scanHintRunnable?.let(mainHandler::removeCallbacks)
+        scanHintRunnable = null
+    }
+
+    private fun showScanFailure() {
+        val now = System.currentTimeMillis()
+        if (now - lastScanFailureMessageAt < 3_000L) return
+        lastScanFailureMessageAt = now
+        showStatus("二维码识别遇到问题，请调整距离后继续扫描，或从相册选择")
     }
 
     private fun deliverQrValue(value: String) {
         if (value.isBlank() || !resultDelivered.compareAndSet(false, true)) return
+        cancelScanHint()
+        activeCamera = null
         cameraProvider?.unbindAll()
         setResult(RESULT_OK, Intent().putExtra(EXTRA_SCANNED_QR_TEXT, value))
         finish()
@@ -410,7 +506,9 @@ class WebQrScannerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        cancelScanHint()
         cameraProvider?.unbindAll()
+        activeCamera = null
         if (::previewView.isInitialized) {
             runCatching { scanner.close() }
         }
@@ -427,6 +525,17 @@ class WebQrScannerActivity : ComponentActivity() {
 
 private class ScanReticleView(context: Context) : View(context) {
     private val density = context.resources.displayMetrics.density
+    private var beamProgress = 0f
+    private val beamAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 1_700L
+        repeatCount = ValueAnimator.INFINITE
+        repeatMode = ValueAnimator.REVERSE
+        interpolator = LinearInterpolator()
+        addUpdateListener {
+            beamProgress = it.animatedValue as Float
+            invalidate()
+        }
+    }
     private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         alpha = 150
@@ -438,13 +547,24 @@ private class ScanReticleView(context: Context) : View(context) {
         strokeWidth = 3f * density
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        beamAnimator.start()
+    }
+
+    override fun onDetachedFromWindow() {
+        beamAnimator.cancel()
+        super.onDetachedFromWindow()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val inset = 4f * density
         val frame = RectF(inset, inset, width - inset, height - inset)
         val radius = 18f * density
         canvas.drawRoundRect(frame, radius, radius, framePaint)
-        val beamY = height / 2f
+        val scanMargin = inset + 22f * density
+        val beamY = scanMargin + beamProgress * (height - scanMargin * 2f)
         canvas.drawLine(inset + 12f * density, beamY, width - inset - 12f * density, beamY, laserPaint)
     }
 }
