@@ -42,6 +42,18 @@ data class WebQrLoginCode private constructor(val key: String) {
             if (!KEY_PATTERN.matches(key)) invalid()
             return WebQrLoginCode(key)
         }
+
+        fun firstValidCandidate(rawValues: Iterable<String>): String? {
+            for (rawValue in rawValues) {
+                try {
+                    parse(rawValue)
+                    return rawValue
+                } catch (_: IllegalArgumentException) {
+                    // Ignore unrelated QR payloads and keep looking for a Bilibili web-login code.
+                }
+            }
+            return null
+        }
     }
 }
 

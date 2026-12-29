@@ -5,12 +5,16 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.ImageFormat
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -54,7 +58,9 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.ReaderException
+import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import erl.bilico.data.network.WebQrLoginCode
 import erl.bilico.platform.generateQrCodeBitmap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -359,6 +365,13 @@ class WebQrScannerActivity : ComponentActivity() {
 
     private fun startCamera(statusMessage: String? = null) {
         if (isFinishing || isDestroyed) return
+        statusText.setOnClickListener(null)
+        statusText.isClickable = false
+        statusText.isFocusable = false
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            showCameraPermissionRequired()
+            return
+        }
         statusText.visibility = View.GONE
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
@@ -403,29 +416,77 @@ class WebQrScannerActivity : ComponentActivity() {
 
     private fun analyzePickedImage(uri: Uri) {
         cameraProvider?.unbindAll()
+        activeCamera = null
+        cancelScanHint()
         showStatus("正在识别相册图片…")
         cameraExecutor.execute {
             val image = runCatching { InputImage.fromFilePath(this, uri) }.getOrNull()
             if (image == null) {
-                ContextCompat.getMainExecutor(this).execute {
-                    startCamera("无法读取所选图片，请重选或使用相机扫描")
-                }
+                reportPickedImageResult(decodeValidQrFromSelectedImage(uri), unreadable = true)
             } else {
                 scanner.process(image)
                     .addOnSuccessListener(ContextCompat.getMainExecutor(this)) { barcodes ->
-                        val value = barcodes.firstOrNull {
-                            it.format == Barcode.FORMAT_QR_CODE && !it.rawValue.isNullOrBlank()
-                        }?.rawValue
+                        if (isFinishing || isDestroyed) return@addOnSuccessListener
+                        val value = findValidWebQrValue(barcodes)
                         if (value != null) {
                             deliverQrValue(value)
                         } else {
-                            startCamera("图片中没有识别到二维码，可重选图片或使用相机扫描")
+                            cameraExecutor.execute {
+                                reportPickedImageResult(decodeValidQrFromSelectedImage(uri))
+                            }
                         }
                     }
                     .addOnFailureListener(ContextCompat.getMainExecutor(this)) {
-                        startCamera("图片识别失败，请重选图片或使用相机扫描")
+                        if (isFinishing || isDestroyed) return@addOnFailureListener
+                        cameraExecutor.execute {
+                            reportPickedImageResult(decodeValidQrFromSelectedImage(uri))
+                        }
                     }
             }
+        }
+    }
+
+    private fun findValidWebQrValue(barcodes: Iterable<Barcode>): String? =
+        WebQrLoginCode.firstValidCandidate(
+            barcodes.asSequence()
+                .filter { it.format == Barcode.FORMAT_QR_CODE }
+                .mapNotNull { it.rawValue }
+                .asIterable(),
+        )
+
+    private fun decodeValidQrFromSelectedImage(uri: Uri): String? =
+        runCatching { decodeQrWithZxing(uri) }
+            .getOrNull()
+            ?.let { WebQrLoginCode.firstValidCandidate(listOf(it)) }
+
+    private fun reportPickedImageResult(value: String?, unreadable: Boolean = false) {
+        ContextCompat.getMainExecutor(this).execute {
+            if (isFinishing || isDestroyed) return@execute
+            if (!value.isNullOrBlank()) {
+                deliverQrValue(value)
+            } else {
+                showStillImageResult(if (unreadable) "无法读取所选图片" else "无有效的二维码")
+            }
+        }
+    }
+
+    private fun showStillImageResult(message: String) {
+        if (isFinishing || isDestroyed) return
+        cameraProvider?.unbindAll()
+        activeCamera = null
+        cancelScanHint()
+        showStatus("$message\n请重选图片，或点按此处返回相机")
+        statusText.contentDescription = "$message；点按此处返回相机，或点按相册重选图片"
+        statusText.setOnClickListener { resumeCamera() }
+        statusText.isClickable = true
+        statusText.isFocusable = true
+    }
+
+    private fun resumeCamera() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startCamera()
+        } else {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -485,6 +546,71 @@ class WebQrScannerActivity : ComponentActivity() {
         if (now - lastZxingFallbackAttemptAt < ZXING_FALLBACK_INTERVAL_MS) return false
         lastZxingFallbackAttemptAt = now
         return true
+    }
+
+    private fun decodeQrWithZxing(uri: Uri): String? {
+        val bitmap = decodeBitmapForZxing(uri) ?: return null
+        return try {
+            val pixelCount = bitmap.width.toLong() * bitmap.height.toLong()
+            if (bitmap.width <= 0 || bitmap.height <= 0 || pixelCount > Int.MAX_VALUE) return null
+            val pixels = IntArray(pixelCount.toInt())
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
+            MultiFormatReader().apply {
+                setHints(
+                    mapOf(
+                        DecodeHintType.POSSIBLE_FORMATS to listOf(ZxingBarcodeFormat.QR_CODE),
+                        DecodeHintType.TRY_HARDER to true,
+                    ),
+                )
+            }.decode(BinaryBitmap(HybridBinarizer(source))).text
+        } catch (_: ReaderException) {
+            null
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "ZXing selected-image fallback failed: ${error.javaClass.simpleName}")
+            null
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun decodeBitmapForZxing(uri: Uri): Bitmap? {
+        val orientation = runCatching {
+            contentResolver.openInputStream(uri)?.use {
+                ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            }
+        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val boundsStream = contentResolver.openInputStream(uri) ?: return null
+        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sampleSize = 1
+        while (maxOf(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize) > MAX_ZXING_IMAGE_DIMENSION) {
+            sampleSize *= 2
+        }
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) } ?: return null
+        val rotation = when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> -90f
+            else -> 0f
+        }
+        if (rotation == 0f) return bitmap
+        val rotated = Bitmap.createBitmap(
+            bitmap,
+            0,
+            0,
+            bitmap.width,
+            bitmap.height,
+            Matrix().apply { postRotate(rotation) },
+            true,
+        )
+        if (rotated !== bitmap) bitmap.recycle()
+        return rotated
     }
 
     private fun decodeQrWithZxing(proxy: ImageProxy): String? {
@@ -601,6 +727,10 @@ class WebQrScannerActivity : ComponentActivity() {
 
     private fun showStatus(message: String) {
         if (isFinishing || isDestroyed) return
+        statusText.setOnClickListener(null)
+        statusText.isClickable = false
+        statusText.isFocusable = false
+        statusText.contentDescription = message
         statusText.text = message
         statusText.visibility = View.VISIBLE
     }
@@ -619,6 +749,7 @@ class WebQrScannerActivity : ComponentActivity() {
     companion object {
         private const val TAG = "WebQrScanner"
         private const val ZXING_FALLBACK_INTERVAL_MS = 600L
+        private const val MAX_ZXING_IMAGE_DIMENSION = 2048
         const val EXTRA_SCANNED_QR_TEXT = "erl.bilico.extra.SCANNED_WEB_QR_TEXT"
         const val EXTRA_PROFILE_MID = "erl.bilico.extra.WEB_QR_PROFILE_MID"
         const val EXTRA_PROFILE_NAME = "erl.bilico.extra.WEB_QR_PROFILE_NAME"

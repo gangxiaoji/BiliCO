@@ -27,6 +27,16 @@ class WebQrAuthSecurityTest {
     }
 
     @Test
+    fun firstValidCandidateSkipsBlankAndUnrelatedQrPayloads() {
+        assertEquals(
+            passportUrl,
+            WebQrLoginCode.firstValidCandidate(listOf("", "https://example.test/qr", passportUrl)),
+        )
+        assertEquals(accountUrl, WebQrLoginCode.firstValidCandidate(listOf("ordinary text", accountUrl)))
+        assertNull(WebQrLoginCode.firstValidCandidate(listOf("", "https://example.test/qr", "malformed")))
+    }
+
+    @Test
     fun rejectsNonBilibiliAndLookalikeUrls() {
         listOf(
             passportUrl.replace("https://", "http://"),
