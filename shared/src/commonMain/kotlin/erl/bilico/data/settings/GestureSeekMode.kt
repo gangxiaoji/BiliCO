@@ -43,3 +43,14 @@ data class GestureStepSettings(
         )
     }
 }
+
+object DoubleTapSeekSettings {
+    const val DEFAULT_ENABLED = false
+    const val DEFAULT_SECONDS = 10
+    val SECONDS_OPTIONS: List<Int> = listOf(5, 10, 15, 20)
+
+    fun normalizeSeconds(raw: Int): Int {
+        val clamped = raw.coerceIn(SECONDS_OPTIONS.first(), SECONDS_OPTIONS.last())
+        return if (clamped in SECONDS_OPTIONS) clamped else DEFAULT_SECONDS
+    }
+}

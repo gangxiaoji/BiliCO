@@ -72,6 +72,8 @@ import erl.bilico.data.settings.SettingsKeys.KEY_GESTURE_HAPTIC
 import erl.bilico.data.settings.SettingsKeys.KEY_GESTURE_VOL_BRIGHT
 import erl.bilico.data.settings.SettingsKeys.KEY_GESTURE_BRIGHTNESS_PERCENT
 import erl.bilico.data.settings.SettingsKeys.KEY_GESTURE_SEEK_MODE
+import erl.bilico.data.settings.SettingsKeys.KEY_DOUBLE_TAP_SEEK
+import erl.bilico.data.settings.SettingsKeys.KEY_DOUBLE_TAP_SEEK_SECONDS
 import erl.bilico.data.settings.SettingsKeys.KEY_GESTURE_SEEK_PERCENT
 import erl.bilico.data.settings.SettingsKeys.KEY_GESTURE_SEEK_SECONDS
 import erl.bilico.data.settings.SettingsKeys.KEY_GESTURE_STEP_CUSTOM
@@ -505,6 +507,14 @@ class SettingsRepository(
     private val _gestureStep = MutableStateFlow(GestureStepSettings.Defaults)
     val gestureStep: StateFlow<GestureStepSettings> = _gestureStep.asStateFlow()
 
+    /** 是否开启左侧双击快退、右侧双击快进；默认关闭以保留全画面双击播放/暂停。 */
+    private val _doubleTapSeek = MutableStateFlow(DoubleTapSeekSettings.DEFAULT_ENABLED)
+    val doubleTapSeek: StateFlow<Boolean> = _doubleTapSeek.asStateFlow()
+
+    /** 双击快进/快退的单次跳转秒数。 */
+    private val _doubleTapSeekSeconds = MutableStateFlow(DoubleTapSeekSettings.DEFAULT_SECONDS)
+    val doubleTapSeekSeconds: StateFlow<Int> = _doubleTapSeekSeconds.asStateFlow()
+
     private val _fullscreenGestureHint = MutableStateFlow(true)
     val fullscreenGestureHint: StateFlow<Boolean> = _fullscreenGestureHint.asStateFlow()
 
@@ -722,6 +732,10 @@ class SettingsRepository(
             brightnessPercent = (prefs[KEY_GESTURE_BRIGHTNESS_PERCENT] ?: GestureStepSettings.DEFAULT_BRIGHTNESS_PERCENT)
                 .coerceIn(GestureStepSettings.MIN_PERCENT, GestureStepSettings.MAX_PERCENT),
         )
+        _doubleTapSeek.value = prefs[KEY_DOUBLE_TAP_SEEK] ?: DoubleTapSeekSettings.DEFAULT_ENABLED
+        _doubleTapSeekSeconds.value = DoubleTapSeekSettings.normalizeSeconds(
+            prefs[KEY_DOUBLE_TAP_SEEK_SECONDS] ?: DoubleTapSeekSettings.DEFAULT_SECONDS,
+        )
         _fullscreenGestureHint.value = prefs[KEY_FS_GESTURE_HINT] ?: true
         _playerConicLight.value = prefs[KEY_PLAYER_CONIC_LIGHT] ?: true
         _playerLoadingStyle.value = PlayerLoadingStyle.fromId(
@@ -911,6 +925,17 @@ class SettingsRepository(
         val value = percent.coerceIn(GestureStepSettings.MIN_PERCENT, GestureStepSettings.MAX_PERCENT)
         _gestureStep.value = _gestureStep.value.copy(brightnessPercent = value)
         scope.launch { context.biliDataStore.edit { it[KEY_GESTURE_BRIGHTNESS_PERCENT] = value } }
+    }
+
+    fun setDoubleTapSeek(enabled: Boolean) {
+        _doubleTapSeek.value = enabled
+        scope.launch { context.biliDataStore.edit { it[KEY_DOUBLE_TAP_SEEK] = enabled } }
+    }
+
+    fun setDoubleTapSeekSeconds(seconds: Int) {
+        val resolved = DoubleTapSeekSettings.normalizeSeconds(seconds)
+        _doubleTapSeekSeconds.value = resolved
+        scope.launch { context.biliDataStore.edit { it[KEY_DOUBLE_TAP_SEEK_SECONDS] = resolved } }
     }
 
     fun setFullscreenGestureHint(enabled: Boolean) {

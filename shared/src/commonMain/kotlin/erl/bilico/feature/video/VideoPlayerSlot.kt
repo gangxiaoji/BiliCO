@@ -118,6 +118,8 @@ internal fun BoxScope.VideoPlayerSlot(
     val swipeDownLockLongPressSpeed by container.settings.swipeDownLockLongPressSpeed.collectAsStateWithLifecycle()
     val gestureVolBright by container.settings.gestureVolumeBrightness.collectAsStateWithLifecycle()
     val gestureStep by container.settings.gestureStep.collectAsStateWithLifecycle()
+    val doubleTapSeek by container.settings.doubleTapSeek.collectAsStateWithLifecycle()
+    val doubleTapSeekSeconds by container.settings.doubleTapSeekSeconds.collectAsStateWithLifecycle()
     val superResolution by container.settings.superResolution.collectAsStateWithLifecycle()
     val fullscreenGestureHint by container.settings.fullscreenGestureHint.collectAsStateWithLifecycle()
     val playerConicLight by container.settings.playerConicLight.collectAsStateWithLifecycle()
@@ -171,6 +173,8 @@ internal fun BoxScope.VideoPlayerSlot(
         volumeBrightnessEnabled = gestureVolBright,
         fullscreenHintEnabled = fullscreenGestureHint,
         stepSettings = gestureStep,
+        doubleTapSeekEnabled = doubleTapSeek,
+        doubleTapSeekSeconds = doubleTapSeekSeconds,
         conicLightEnabled = playerConicLight,
         qualities = state.source?.qualities.orEmpty(),
         activeQuality = state.activeQuality,

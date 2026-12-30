@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -16,14 +17,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,12 +45,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import erl.bilico.data.model.VideoChapter
+import erl.bilico.data.settings.DoubleTapSeekSettings
 import erl.bilico.data.settings.GestureSeekMode
 import erl.bilico.data.settings.GestureStepSettings
 import erl.bilico.platform.LocalScreenConfig
+import erl.bilico.ui.components.COUISmoothCapsuleShape
+import erl.bilico.ui.components.DoubleForwardIcon
+import erl.bilico.ui.components.DoubleRewindIcon
 import erl.bilico.ui.components.FullscreenExitIcon
 import erl.bilico.ui.components.FullscreenIcon
 import io.github.suqi8.coui.kmp.basic.Icon
@@ -53,6 +65,7 @@ import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.utils.CouiHapticEffect
 import io.github.suqi8.coui.kmp.utils.rememberCouiHaptic
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -73,12 +86,56 @@ private val LongPressSpeedStepDp = 28.dp
 /** 长按倍速向下滑动超过这个距离（dp）即触发锁定。 */
 private val SwipeDownLockThresholdDp = 44.dp
 
+/** 双击快进/快退反馈胶囊自动淡出延迟（ms）。 */
+private const val DoubleTapSeekFeedbackTimeoutMs = 800L
+
+internal enum class DoubleTapSeekZone {
+    REWIND,
+    PLAY_PAUSE,
+    FORWARD,
+}
+
+internal fun resolveDoubleTapSeekZone(
+    tapX: Float,
+    width: Float,
+    enabled: Boolean,
+    isLive: Boolean,
+): DoubleTapSeekZone {
+    if (!enabled || isLive || width <= 0f || !tapX.isFinite() || !width.isFinite()) {
+        return DoubleTapSeekZone.PLAY_PAUSE
+    }
+    val sectionWidth = width / 4f
+    return when {
+        tapX < sectionWidth -> DoubleTapSeekZone.REWIND
+        tapX >= sectionWidth * 3f -> DoubleTapSeekZone.FORWARD
+        else -> DoubleTapSeekZone.PLAY_PAUSE
+    }
+}
+
+internal fun computeDoubleTapSeekTargetMs(
+    currentPositionMs: Long,
+    durationMs: Long,
+    zone: DoubleTapSeekZone,
+    stepSeconds: Int,
+): Long {
+    val safePos = currentPositionMs.coerceAtLeast(0L)
+    val stepMs = stepSeconds.coerceAtLeast(0) * 1000L
+    val raw = when (zone) {
+        DoubleTapSeekZone.REWIND -> safePos - stepMs
+        DoubleTapSeekZone.FORWARD -> safePos + stepMs
+        DoubleTapSeekZone.PLAY_PAUSE -> return safePos
+    }
+    return if (durationMs > 0L) raw.coerceIn(0L, durationMs) else raw.coerceAtLeast(0L)
+}
+
 @Composable
 internal fun PlayerGestureLayer(
     positionMs: Long,
     durationMs: Long,
     positionMsProvider: (() -> Long)? = null,
     seekEnabled: Boolean = true,
+    doubleTapSeekEnabled: Boolean = false,
+    doubleTapSeekSeconds: Int = DoubleTapSeekSettings.DEFAULT_SECONDS,
     longPressSpeed: LongPressSpeedController? = null,
     longPressSpeedMode: LongPressSpeedMode = LongPressSpeedMode.FIXED,
     zoomState: PlayerZoomState? = null,
@@ -92,6 +149,7 @@ internal fun PlayerGestureLayer(
     stepSettings: GestureStepSettings = GestureStepSettings.Defaults,
     onTap: (Offset) -> Unit,
     onDoubleTap: () -> Unit,
+    onDoubleTapSeek: ((Long) -> Unit)? = null,
     onSeek: (Long) -> Unit,
     onFullscreenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -109,6 +167,8 @@ internal fun PlayerGestureLayer(
     val currentPositionProvider by rememberUpdatedState(positionMsProvider)
     val currentDuration by rememberUpdatedState(durationMs)
     val currentSeekEnabled by rememberUpdatedState(seekEnabled)
+    val currentDoubleTapSeekEnabled by rememberUpdatedState(doubleTapSeekEnabled)
+    val currentDoubleTapSeekSeconds by rememberUpdatedState(doubleTapSeekSeconds)
     val currentHasLongPressSpeed by rememberUpdatedState(longPressSpeed != null)
     val currentLongPressActive by rememberUpdatedState(longPressSpeed?.active == true)
     val currentLongPressLocked by rememberUpdatedState(longPressSpeed?.locked == true)
@@ -121,6 +181,7 @@ internal fun PlayerGestureLayer(
     val currentHintEnabled by rememberUpdatedState(fullscreenHintEnabled)
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
+    val currentOnDoubleTapSeek by rememberUpdatedState(onDoubleTapSeek)
     val currentOnLongPress by rememberUpdatedState(longPressSpeed?.onActiveChange ?: {})
     val currentOnLongPressAdjust by rememberUpdatedState(longPressSpeed?.onAdjust ?: {})
     val currentOnLongPressLock by rememberUpdatedState(longPressSpeed?.onLockChange ?: {})
@@ -144,6 +205,11 @@ internal fun PlayerGestureLayer(
     var triggeredFullscreenHint by remember { mutableStateOf<Boolean?>(null) }
     /** 淡出期间保留最后一次触发的文案与图标，避免置 null 后退场动画闪成「已退出全屏」。 */
     var lastFullscreenHintEnter by remember { mutableStateOf(true) }
+    /** 双击快进/快退反馈胶囊状态：null 表示隐藏，淡出期间保留 last* 值避免闪变。 */
+    var seekFeedbackZone by remember { mutableStateOf<DoubleTapSeekZone?>(null) }
+    var lastSeekFeedbackZone by remember { mutableStateOf(DoubleTapSeekZone.FORWARD) }
+    var seekFeedbackSeconds by remember { mutableIntStateOf(DoubleTapSeekSettings.DEFAULT_SECONDS) }
+    var seekFeedbackTick by remember { mutableIntStateOf(0) }
 
     Box(
         modifier = modifier
@@ -168,8 +234,35 @@ internal fun PlayerGestureLayer(
                     onTap = { offset ->
                         if (!multiTouchRef[0] && currentZoomState?.pinching != true) currentOnTap(offset)
                     },
-                    onDoubleTap = {
-                        if (!multiTouchRef[0] && currentZoomState?.pinching != true) currentOnDoubleTap()
+                    onDoubleTap = { offset ->
+                        if (!multiTouchRef[0] && currentZoomState?.pinching != true) {
+                            val zone = resolveDoubleTapSeekZone(
+                                tapX = offset.x,
+                                width = size.width.toFloat(),
+                                enabled = currentDoubleTapSeekEnabled && currentOnDoubleTapSeek != null,
+                                isLive = !currentSeekEnabled,
+                            )
+                            when (zone) {
+                                DoubleTapSeekZone.PLAY_PAUSE -> currentOnDoubleTap()
+                                DoubleTapSeekZone.REWIND, DoubleTapSeekZone.FORWARD -> {
+                                    val basePos = currentPositionProvider?.invoke() ?: currentPosition
+                                    val stepSec = DoubleTapSeekSettings.normalizeSeconds(currentDoubleTapSeekSeconds)
+                                    val targetMs = computeDoubleTapSeekTargetMs(
+                                        currentPositionMs = basePos,
+                                        durationMs = currentDuration,
+                                        zone = zone,
+                                        stepSeconds = stepSec,
+                                    )
+                                    currentOnDoubleTapSeek?.invoke(targetMs)
+                                    if (currentHapticEnabled) haptic(CouiHapticEffect.Short)
+                                    val isSameSide = seekFeedbackZone == zone
+                                    seekFeedbackSeconds = if (isSameSide) seekFeedbackSeconds + stepSec else stepSec
+                                    lastSeekFeedbackZone = zone
+                                    seekFeedbackZone = zone
+                                    seekFeedbackTick++
+                                }
+                            }
+                        }
                     },
                     onLongPress = {
                         if (!currentHasLongPressSpeed || multiTouchRef[0] || currentZoomState?.pinching == true) {
@@ -337,6 +430,7 @@ internal fun PlayerGestureLayer(
 
                                 if (activeMode != DragMode.NONE) {
                                     dragMode = activeMode
+                                    seekFeedbackZone = null
                                     if (activeMode == DragMode.BRIGHTNESS || activeMode == DragMode.VOLUME) {
                                         levelIsBrightness = activeMode == DragMode.BRIGHTNESS
                                     }
@@ -431,10 +525,16 @@ internal fun PlayerGestureLayer(
                 }
             },
     ) {
-        androidx.compose.runtime.LaunchedEffect(triggeredFullscreenHint) {
+        LaunchedEffect(triggeredFullscreenHint) {
             if (triggeredFullscreenHint != null) {
-                kotlinx.coroutines.delay(1200)
+                delay(1200)
                 triggeredFullscreenHint = null
+            }
+        }
+        LaunchedEffect(seekFeedbackTick) {
+            if (seekFeedbackTick > 0) {
+                delay(DoubleTapSeekFeedbackTimeoutMs)
+                seekFeedbackZone = null
             }
         }
 
@@ -502,7 +602,44 @@ internal fun PlayerGestureLayer(
 
         // 仅在成功触发进入/退出全屏后短暂淡入淡出，拖动过程中保持画面干净无遮挡
         // 外层和播放器一样大，用来抵消转屏动画的缩放：提示跟着视频转，但大小不变。
+        val layoutDirection = LocalLayoutDirection.current
+        val cutoutLeftPx = WindowInsets.displayCutout.getLeft(density, layoutDirection)
+        val cutoutRightPx = WindowInsets.displayCutout.getRight(density, layoutDirection)
+        val safeLeftPx = WindowInsets.safeDrawing.getLeft(density, layoutDirection)
+        val safeRightPx = WindowInsets.safeDrawing.getRight(density, layoutDirection)
+        val leftInsetDp = with(density) { maxOf(cutoutLeftPx, safeLeftPx).toDp() }
+        val rightInsetDp = with(density) { maxOf(cutoutRightPx, safeRightPx).toDp() }
+        val seekBaseEdgePad = if (currentFullscreen) 40.dp else 16.dp
+        val seekStartPad = if (layoutDirection == LayoutDirection.Ltr) {
+            maxOf(seekBaseEdgePad, leftInsetDp + 16.dp)
+        } else {
+            maxOf(seekBaseEdgePad, rightInsetDp + 16.dp)
+        }
+        val seekEndPad = if (layoutDirection == LayoutDirection.Ltr) {
+            maxOf(seekBaseEdgePad, rightInsetDp + 16.dp)
+        } else {
+            maxOf(seekBaseEdgePad, leftInsetDp + 16.dp)
+        }
         Box(Modifier.fillMaxSize().stageCounterScale()) {
+            AnimatedVisibility(
+                visible = seekFeedbackZone != null,
+                enter = fadeIn(tween(durationMillis = 120, easing = LinearOutSlowInEasing)),
+                exit = fadeOut(tween(durationMillis = 220, easing = FastOutLinearInEasing)),
+                modifier = Modifier
+                    .align(
+                        if (lastSeekFeedbackZone == DoubleTapSeekZone.FORWARD) {
+                            Alignment.CenterEnd
+                        } else {
+                            Alignment.CenterStart
+                        },
+                    )
+                    .padding(start = seekStartPad, end = seekEndPad),
+            ) {
+                DoubleTapSeekIndicator(
+                    forward = lastSeekFeedbackZone == DoubleTapSeekZone.FORWARD,
+                    seconds = seekFeedbackSeconds,
+                )
+            }
             AnimatedVisibility(
                 visible = triggeredFullscreenHint != null,
                 enter = fadeIn(),
@@ -533,6 +670,50 @@ internal fun PlayerGestureLayer(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DoubleTapSeekIndicator(
+    forward: Boolean,
+    seconds: Int,
+    modifier: Modifier = Modifier,
+) {
+    val label = if (forward) "快进 $seconds 秒" else "快退 $seconds 秒"
+    val icon = if (forward) DoubleForwardIcon else DoubleRewindIcon
+    Row(
+        modifier = modifier
+            .clip(COUISmoothCapsuleShape)
+            .background(Color(0xC8141416))
+            .border(0.8.dp, Color.White.copy(alpha = 0.14f), COUISmoothCapsuleShape)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (!forward) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = Color.White,
+            )
+        }
+        Text(
+            text = label,
+            style = COUITheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Medium,
+            color = Color.White,
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (forward) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = Color.White,
+            )
         }
     }
 }

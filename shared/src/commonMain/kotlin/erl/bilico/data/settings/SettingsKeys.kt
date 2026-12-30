@@ -87,6 +87,8 @@ internal object SettingsKeys {
     val KEY_GESTURE_STEP_CUSTOM = booleanPreferencesKey("gesture_step_custom")
     val KEY_GESTURE_SEEK_SECONDS = intPreferencesKey("gesture_seek_seconds")
     val KEY_GESTURE_SEEK_PERCENT = intPreferencesKey("gesture_seek_percent")
+    val KEY_DOUBLE_TAP_SEEK = booleanPreferencesKey("double_tap_seek")
+    val KEY_DOUBLE_TAP_SEEK_SECONDS = intPreferencesKey("double_tap_seek_seconds")
     val KEY_GESTURE_VOLUME_PERCENT = intPreferencesKey("gesture_volume_percent")
     val KEY_GESTURE_BRIGHTNESS_PERCENT = intPreferencesKey("gesture_brightness_percent")
     val KEY_FS_GESTURE_HINT = booleanPreferencesKey("fullscreen_gesture_hint")
