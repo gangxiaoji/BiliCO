@@ -8,6 +8,7 @@ import erl.bilico.data.repository.CdnOption
 import erl.bilico.data.settings.AndroidFullscreenMode
 import erl.bilico.data.settings.AutoNextPreferences
 import erl.bilico.data.settings.DefaultQuality
+import erl.bilico.data.settings.DoubleTapSeekSettings
 import erl.bilico.data.settings.GestureSeekMode
 import erl.bilico.data.settings.GestureStepSettings
 import erl.bilico.data.settings.IosFullscreenMode
@@ -44,6 +45,8 @@ internal fun playerSettingsSections(
     swipeDownLockLongPressSpeed: Boolean,
     gestureVolBright: Boolean,
     gestureStep: GestureStepSettings,
+    doubleTapSeek: Boolean,
+    doubleTapSeekSeconds: Int,
     superResolutionEnabled: Boolean,
     superResolutionMode: SuperResolutionMode,
     fullscreenGestureHint: Boolean,
@@ -81,6 +84,8 @@ internal fun playerSettingsSections(
     onGestureSeekPercentChange: (Int) -> Unit,
     onGestureVolumePercentChange: (Int) -> Unit,
     onGestureBrightnessPercentChange: (Int) -> Unit,
+    onDoubleTapSeekChange: (Boolean) -> Unit,
+    onDoubleTapSeekSecondsChange: (Int) -> Unit,
     onSuperResolutionEnabledChange: (Boolean) -> Unit,
     onSuperResolutionModeChange: (SuperResolutionMode) -> Unit,
     onFullscreenGestureHintChange: (Boolean) -> Unit,
@@ -664,6 +669,48 @@ internal fun playerSettingsSections(
                     GestureStepSettings.MAX_PERCENT.toFloat(),
                 steps = GestureStepSettings.MAX_PERCENT - GestureStepSettings.MIN_PERCENT - 1,
                 modifier = Modifier.testTag("settings_gesture_brightness_percent"),
+                cardListPosition = pos,
+            )
+        },
+        SettingsEntry(
+            id = "double_tap_seek",
+            title = "双击快退/快进",
+            summary = "左侧双击快退、右侧双击快进，关闭时双击均为播放/暂停",
+            keywords = "双击 快进 快退 步进 秒数 手势 暂停 播放",
+        ) { pos ->
+            SettingsSwitchRow(
+                checked = doubleTapSeek,
+                onCheckedChange = onDoubleTapSeekChange,
+                title = "双击快退/快进",
+                summary = "左侧双击快退、右侧双击快进，关闭时双击均为播放/暂停",
+                modifier = Modifier.testTag("settings_double_tap_seek"),
+                cardListPosition = pos,
+            )
+        },
+        SettingsEntry(
+            id = "double_tap_seek_seconds",
+            title = "双击快进/快退时长",
+            summary = "${DoubleTapSeekSettings.normalizeSeconds(doubleTapSeekSeconds)} 秒",
+            keywords = "双击 快进 快退 时长 秒数 5 10 15 20",
+            visible = doubleTapSeek,
+        ) { pos ->
+            val selectedSeconds = DoubleTapSeekSettings.normalizeSeconds(doubleTapSeekSeconds)
+            val durationEntry = remember(selectedSeconds) {
+                DropdownEntry(
+                    DoubleTapSeekSettings.SECONDS_OPTIONS.map { option ->
+                        DropdownItem(
+                            text = "${option} 秒",
+                            selected = option == selectedSeconds,
+                            onClick = { onDoubleTapSeekSecondsChange(option) },
+                        )
+                    },
+                )
+            }
+            SettingsDropdownRow(
+                entry = durationEntry,
+                title = "双击快进/快退时长",
+                summary = "${selectedSeconds} 秒",
+                modifier = Modifier.testTag("settings_double_tap_seek_seconds"),
                 cardListPosition = pos,
             )
         },

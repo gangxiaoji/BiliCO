@@ -166,6 +166,26 @@ internal val FullscreenExitIcon: ImageVector by lazy {
     )
 }
 
+internal val DoubleRewindIcon: ImageVector by lazy {
+    unifiedStrokeIcon(
+        name = "DoubleRewind",
+        paths = listOf(
+            "M11.6,7.0L6.6,12.0L11.6,17.0",
+            "M17.4,7.0L12.4,12.0L17.4,17.0",
+        ),
+    )
+}
+
+internal val DoubleForwardIcon: ImageVector by lazy {
+    unifiedStrokeIcon(
+        name = "DoubleForward",
+        paths = listOf(
+            "M6.6,7.0L11.6,12.0L6.6,17.0",
+            "M12.4,7.0L17.4,12.0L12.4,17.0",
+        ),
+    )
+}
+
 internal val MessageSendFilledIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "MessageSendFilled",

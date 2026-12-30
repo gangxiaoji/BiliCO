@@ -94,6 +94,8 @@ internal fun rememberSettingsHub(
     val portraitVideoAutoExpand by container.settings.portraitVideoAutoExpand.collectAsStateWithLifecycle()
     val gestureVolBright by container.settings.gestureVolumeBrightness.collectAsStateWithLifecycle()
     val gestureStep by container.settings.gestureStep.collectAsStateWithLifecycle()
+    val doubleTapSeek by container.settings.doubleTapSeek.collectAsStateWithLifecycle()
+    val doubleTapSeekSeconds by container.settings.doubleTapSeekSeconds.collectAsStateWithLifecycle()
     val superResolution by container.settings.superResolution.collectAsStateWithLifecycle()
     val fullscreenGestureHint by container.settings.fullscreenGestureHint.collectAsStateWithLifecycle()
     val playerConicLight by container.settings.playerConicLight.collectAsStateWithLifecycle()
@@ -281,6 +283,8 @@ internal fun rememberSettingsHub(
                 swipeDownLockLongPressSpeed = swipeDownLockLongPressSpeed,
                 gestureVolBright = gestureVolBright,
                 gestureStep = gestureStep,
+                doubleTapSeek = doubleTapSeek,
+                doubleTapSeekSeconds = doubleTapSeekSeconds,
                 superResolutionEnabled = superResolution.enabled,
                 superResolutionMode = superResolution.mode,
                 fullscreenGestureHint = fullscreenGestureHint,
@@ -318,6 +322,8 @@ internal fun rememberSettingsHub(
                 onGestureSeekPercentChange = container.settings::setGestureSeekPercent,
                 onGestureVolumePercentChange = container.settings::setGestureVolumePercent,
                 onGestureBrightnessPercentChange = container.settings::setGestureBrightnessPercent,
+                onDoubleTapSeekChange = container.settings::setDoubleTapSeek,
+                onDoubleTapSeekSecondsChange = container.settings::setDoubleTapSeekSeconds,
                 onSuperResolutionEnabledChange = container.settings::setSuperResolutionEnabled,
                 onSuperResolutionModeChange = container.settings::setSuperResolutionMode,
                 onFullscreenGestureHintChange = container.settings::setFullscreenGestureHint,

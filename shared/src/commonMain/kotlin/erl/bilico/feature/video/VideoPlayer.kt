@@ -41,6 +41,7 @@ import erl.bilico.data.model.QualityOption
 import erl.bilico.data.model.SponsorSegment
 import erl.bilico.data.model.SubtitleTrack
 import erl.bilico.data.model.VideoChapter
+import erl.bilico.data.settings.DoubleTapSeekSettings
 import erl.bilico.data.settings.GestureStepSettings
 import erl.bilico.data.settings.PlayerLoadingStyle
 import erl.bilico.data.settings.PlayerTopBarLayout
@@ -95,6 +96,8 @@ internal fun VideoPlayer(
     volumeBrightnessEnabled: Boolean = true,
     fullscreenHintEnabled: Boolean = true,
     stepSettings: GestureStepSettings = GestureStepSettings.Defaults,
+    doubleTapSeekEnabled: Boolean = DoubleTapSeekSettings.DEFAULT_ENABLED,
+    doubleTapSeekSeconds: Int = DoubleTapSeekSettings.DEFAULT_SECONDS,
     conicLightEnabled: Boolean = true,
     qualities: List<QualityOption> = emptyList(),
     activeQuality: Int = 0,
@@ -407,6 +410,8 @@ internal fun VideoPlayer(
                         durationMs = durationMs,
                         positionMsProvider = positionMsProvider,
                         seekEnabled = !liveMode,
+                        doubleTapSeekEnabled = !liveMode && doubleTapSeekEnabled,
+                        doubleTapSeekSeconds = doubleTapSeekSeconds,
                         longPressSpeed = if (liveMode) null else longPressSpeed,
                         longPressSpeedMode = longPressSpeedMode,
                         zoomState = if (audioOnly) null else zoomState,
@@ -437,6 +442,7 @@ internal fun VideoPlayer(
                             controlsVisible = true
                             onPlayPause()
                         },
+                        onDoubleTapSeek = if (liveMode) null else onSeek,
                         onSeek = onSeek,
                         onFullscreenChange = onFullscreenChange,
                         topBadgeInset = portraitTopPad,

@@ -201,6 +201,8 @@ internal class LocalBackupRepository(private val context: PlatformContext) {
             SettingsKeys.KEY_GESTURE_STEP_CUSTOM.name,
             SettingsKeys.KEY_GESTURE_SEEK_SECONDS.name,
             SettingsKeys.KEY_GESTURE_SEEK_PERCENT.name,
+            SettingsKeys.KEY_DOUBLE_TAP_SEEK.name,
+            SettingsKeys.KEY_DOUBLE_TAP_SEEK_SECONDS.name,
             SettingsKeys.KEY_GESTURE_VOLUME_PERCENT.name,
             SettingsKeys.KEY_GESTURE_BRIGHTNESS_PERCENT.name,
             SettingsKeys.KEY_FS_GESTURE_HINT.name,
