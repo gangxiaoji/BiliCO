@@ -11,11 +11,30 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+internal fun shouldRequestHotWords(
+    hideHot: Boolean,
+    hasCachedHot: Boolean,
+    isHotLoading: Boolean,
+): Boolean = !hideHot && !hasCachedHot && !isHotLoading
+
+internal fun shouldRequestSuggestions(
+    hideSuggest: Boolean,
+    query: String,
+    submitted: String,
+): Boolean {
+    if (hideSuggest) return false
+    val trimmed = query.trim()
+    return trimmed.isNotEmpty() && trimmed != submitted
+}
 
 class SearchViewModel(
     private val repository: SearchRepository,
     initialQuery: String = "",
+    initialHideHot: Boolean = false,
+    initialHideSuggest: Boolean = false,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SearchUiState())
@@ -24,20 +43,60 @@ class SearchViewModel(
     private val tabPages = IntArray(SearchTab.entries.size) { 1 }
     private val endedTabs = mutableSetOf<SearchTab>()
     private val tabJobs = mutableMapOf<SearchTab, Job>()
+    private var hotJob: Job? = null
     private var suggestJob: Job? = null
     private var lastSuggestTerm: String = ""
+    private var hideHot: Boolean = initialHideHot
+    private var hideSuggest: Boolean = initialHideSuggest
+    private var hotSkippedByPreference: Boolean = initialHideHot
 
     init {
-        loadHot()
+        if (!hideHot) loadHot()
         val initial = initialQuery.trim()
         if (initial.isNotEmpty()) submit(initial)
     }
 
+    fun updatePreferences(
+        hideHot: Boolean,
+        hideSuggest: Boolean,
+        loadHotImmediately: Boolean = false,
+    ) {
+        val hotChanged = this.hideHot != hideHot
+        val suggestChanged = this.hideSuggest != hideSuggest
+        this.hideHot = hideHot
+        this.hideSuggest = hideSuggest
+
+        if (hotChanged) {
+            if (hideHot) {
+                hotJob?.cancel()
+                hotJob = null
+                hotSkippedByPreference = _state.value.hot.isEmpty()
+                _state.update { it.copy(hotLoading = false) }
+            } else if (loadHotImmediately && _state.value.hot.isEmpty()) {
+                loadHot()
+            }
+        }
+
+        if (suggestChanged) {
+            if (hideSuggest) {
+                cancelSuggest()
+                _state.update { it.copy(suggestions = emptyList(), suggestionsLoading = false) }
+            } else {
+                val current = _state.value
+                if (shouldRequestSuggestions(false, current.query, current.submitted)) {
+                    onQueryChange(current.query)
+                }
+            }
+        }
+    }
+
     fun loadHot() {
-        if (_state.value.hot.isNotEmpty()) return
+        if (!shouldRequestHotWords(hideHot, _state.value.hot.isNotEmpty(), hotJob?.isActive == true)) return
+        hotSkippedByPreference = false
         _state.update { it.copy(hotLoading = true) }
-        viewModelScope.launch {
+        hotJob = viewModelScope.launch {
             val list = repository.hotWords().getOrDefault(emptyList())
+            if (!isActive || hideHot) return@launch
             _state.update { it.copy(hot = list, hotLoading = false) }
         }
     }
@@ -50,7 +109,7 @@ class SearchViewModel(
             _state.update { it.copy(suggestions = emptyList(), suggestionsLoading = false, submitted = "") }
             return
         }
-        if (trimmed == _state.value.submitted) {
+        if (!shouldRequestSuggestions(hideSuggest, query, _state.value.submitted)) {
             cancelSuggest()
             _state.update { it.copy(suggestions = emptyList(), suggestionsLoading = false) }
             return
@@ -64,6 +123,7 @@ class SearchViewModel(
         suggestJob = viewModelScope.launch {
             delay(160)
             val list = repository.suggest(trimmed).getOrDefault(emptyList())
+            if (!isActive || hideSuggest) return@launch
             val current = _state.value
             if (current.query.trim() == trimmed && current.submitted != trimmed) {
                 _state.update { it.copy(suggestions = list, suggestionsLoading = false) }
@@ -78,6 +138,9 @@ class SearchViewModel(
         tabPages.fill(1)
         endedTabs.clear()
         _state.update { SearchUiState(hot = it.hot, hotLoading = it.hotLoading) }
+        if (hotSkippedByPreference && !hideHot) {
+            loadHot()
+        }
     }
 
     fun setTab(tab: Int) {

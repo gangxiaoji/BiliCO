@@ -50,8 +50,22 @@ fun SearchScreen(
     initialQuery: String = "",
 ) {
     val entryId = LocalNavEntry.current?.id ?: initialQuery
+    val searchHideHot by container.settings.searchHideHot.collectAsStateWithLifecycle()
+    val searchHideSuggest by container.settings.searchHideSuggest.collectAsStateWithLifecycle()
     val viewModel: SearchViewModel = viewModel(key = "search-$entryId") {
-        SearchViewModel(container.search, initialQuery)
+        SearchViewModel(
+            repository = container.search,
+            initialQuery = initialQuery,
+            initialHideHot = container.settings.searchHideHot.value,
+            initialHideSuggest = container.settings.searchHideSuggest.value,
+        )
+    }
+    LaunchedEffect(searchHideHot, searchHideSuggest) {
+        viewModel.updatePreferences(
+            hideHot = searchHideHot,
+            hideSuggest = searchHideSuggest,
+            loadHotImmediately = true,
+        )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val history by container.settings.searchHistory.collectAsStateWithLifecycle()

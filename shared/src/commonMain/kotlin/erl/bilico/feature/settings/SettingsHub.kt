@@ -124,6 +124,8 @@ internal fun rememberSettingsHub(
     val pinchReflowStyle by container.settings.feed.pinchReflowStyle.collectAsStateWithLifecycle()
     val feedRefreshCount by container.settings.feed.refreshCount.collectAsStateWithLifecycle()
     val feedRefreshOnLaunch by container.settings.feed.refreshOnLaunch.collectAsStateWithLifecycle()
+    val searchHideHot by container.settings.searchHideHot.collectAsStateWithLifecycle()
+    val searchHideSuggest by container.settings.searchHideSuggest.collectAsStateWithLifecycle()
     val searchHotGrid by container.settings.searchHotGrid.collectAsStateWithLifecycle()
     val searchResultGrid by container.settings.searchResultGrid.collectAsStateWithLifecycle()
     val homeTabsLayout by container.settings.feed.homeTabs.collectAsStateWithLifecycle()
@@ -202,6 +204,8 @@ internal fun rememberSettingsHub(
                 dynamicCards = dynamicCards,
                 feedRefreshCount = feedRefreshCount,
                 feedRefreshOnLaunch = feedRefreshOnLaunch,
+                searchHideHot = searchHideHot,
+                searchHideSuggest = searchHideSuggest,
                 searchHotGrid = searchHotGrid,
                 searchResultGrid = searchResultGrid,
                 homeTabsSummary = homeTabsSummary,
@@ -239,6 +243,8 @@ internal fun rememberSettingsHub(
                 onDynamicCardKindChange = container.settings.dynamicCards::setKindEnabled,
                 onFeedRefreshCountChange = container.settings.feed::setRefreshCount,
                 onFeedRefreshOnLaunchChange = container.settings.feed::setRefreshOnLaunch,
+                onSearchHideHotChange = container.settings::setSearchHideHot,
+                onSearchHideSuggestChange = container.settings::setSearchHideSuggest,
                 onSearchHotGridChange = container.settings::setSearchHotGrid,
                 onSearchResultGridChange = container.settings::setSearchResultGrid,
                 onOpenHomeTabs = { showHomeTabsSettings = true },

@@ -73,17 +73,36 @@ import kotlin.math.roundToInt
 private val EM_TAG_REGEX = Regex("<em[^>]*>(.*?)</em>", RegexOption.IGNORE_CASE)
 private val ANY_HTML_TAG_REGEX = Regex("<[^>]+>")
 
-/** 实时输入期间的搜索建议列表；未出词或无联想时兜底给一条直搜入口，避免整块空白闪跳。 */
+internal data class SearchHomeSectionVisibility(
+    val showHistory: Boolean,
+    val showHot: Boolean,
+    val showEmptyHint: Boolean,
+)
+
+internal fun resolveSearchHomeSectionVisibility(
+    hasHistory: Boolean,
+    hideHot: Boolean,
+): SearchHomeSectionVisibility = SearchHomeSectionVisibility(
+    showHistory = hasHistory,
+    showHot = !hideHot,
+    showEmptyHint = !hasHistory && hideHot,
+)
+
+/** 实时输入期间的搜索建议列表；未出词、无联想或已关闭建议时兜底给一条直搜入口，避免整块空白闪跳。 */
 internal fun LazyGridScope.searchSuggestSection(
     query: String,
     suggestions: List<SearchSuggestion>,
     suggestionsLoading: Boolean,
+    hideSuggest: Boolean = false,
     onPick: (String) -> Unit,
 ) {
     val trimmed = query.trim()
     if (trimmed.isEmpty()) return
 
-    if (suggestions.isNotEmpty()) {
+    val visibleSuggestions = if (hideSuggest) emptyList() else suggestions
+    val visibleLoading = !hideSuggest && suggestionsLoading
+
+    if (visibleSuggestions.isNotEmpty()) {
         item(key = "suggest-card", span = { GridItemSpan(maxLineSpan) }) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -91,14 +110,14 @@ internal fun LazyGridScope.searchSuggestSection(
                 insideMargin = PaddingValues(0.dp),
                 weight = CardDefaults.GroupWeight,
             ) {
-                suggestions.forEachIndexed { index, item ->
+                visibleSuggestions.forEachIndexed { index, item ->
                     SuggestionRow(
                         query = trimmed,
                         suggestion = item,
                         onClick = remember(item.text, onPick) { { onPick(item.text) } },
                         modifier = Modifier.testTag("search_suggest_$index"),
                     )
-                    if (index < suggestions.lastIndex) {
+                    if (index < visibleSuggestions.lastIndex) {
                         HorizontalDivider(
                             Modifier.padding(start = 44.dp, end = DividerDefaults.CardInset),
                         )
@@ -116,7 +135,7 @@ internal fun LazyGridScope.searchSuggestSection(
             ) {
                 DirectSearchRow(
                     query = trimmed,
-                    loading = suggestionsLoading,
+                    loading = visibleLoading,
                     onClick = remember(trimmed, onPick) { { onPick(trimmed) } },
                     modifier = Modifier.testTag("search_suggest_direct"),
                 )
@@ -281,12 +300,17 @@ internal fun LazyGridScope.searchHomeSection(
     hot: List<String>,
     hotLoading: Boolean,
     hotGrid: Boolean = true,
+    hideHot: Boolean = false,
     history: List<String>,
     onPick: (String) -> Unit,
     onDeleteHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
 ) {
-    if (history.isNotEmpty()) {
+    val visibility = resolveSearchHomeSectionVisibility(
+        hasHistory = history.isNotEmpty(),
+        hideHot = hideHot,
+    )
+    if (visibility.showHistory) {
         item(key = "history-title", span = { GridItemSpan(maxLineSpan) }) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -318,23 +342,32 @@ internal fun LazyGridScope.searchHomeSection(
         }
     }
 
-    item(key = "hot-title", span = { GridItemSpan(maxLineSpan) }) {
-        SectionTitle(
-            text = "热搜",
-            horizontalPadding = 6.dp,
-            topPadding = if (history.isEmpty()) 4.dp else 16.dp,
-        )
-    }
+    if (visibility.showHot) {
+        item(key = "hot-title", span = { GridItemSpan(maxLineSpan) }) {
+            SectionTitle(
+                text = "热搜",
+                horizontalPadding = 6.dp,
+                topPadding = if (visibility.showHistory) 16.dp else 4.dp,
+            )
+        }
 
-    if (hotLoading && hot.isEmpty()) {
-        item(key = "hot-loading", span = { GridItemSpan(maxLineSpan) }) { LoadingState() }
-    } else {
-        item(key = "hot", span = { GridItemSpan(maxLineSpan) }) {
-            if (hot.isEmpty()) {
-                EmptyState("暂时没有热搜")
-            } else {
-                HotKeywordChips(keywords = hot, gridMode = hotGrid, onPick = onPick)
+        if (hotLoading && hot.isEmpty()) {
+            item(key = "hot-loading", span = { GridItemSpan(maxLineSpan) }) { LoadingState() }
+        } else {
+            item(key = "hot", span = { GridItemSpan(maxLineSpan) }) {
+                if (hot.isEmpty()) {
+                    EmptyState("暂时没有热搜")
+                } else {
+                    HotKeywordChips(keywords = hot, gridMode = hotGrid, onPick = onPick)
+                }
             }
+        }
+    } else if (visibility.showEmptyHint) {
+        item(key = "search-home-empty", span = { GridItemSpan(maxLineSpan) }) {
+            EmptyState(
+                text = "输入关键词开始搜索",
+                modifier = Modifier.testTag("search_home_empty"),
+            )
         }
     }
 }

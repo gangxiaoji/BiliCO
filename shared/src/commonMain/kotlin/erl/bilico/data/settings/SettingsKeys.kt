@@ -42,6 +42,8 @@ internal object SettingsKeys {
     val KEY_TOY_FAVORITES = stringPreferencesKey("toy_game_favorites")
     val KEY_SEARCH_HOT_GRID = booleanPreferencesKey("search_hot_grid")
     val KEY_SEARCH_RESULT_GRID = booleanPreferencesKey("search_result_grid")
+    val KEY_SEARCH_HIDE_HOT = booleanPreferencesKey("search_hide_hot")
+    val KEY_SEARCH_HIDE_SUGGEST = booleanPreferencesKey("search_hide_suggest")
     val KEY_DANMAKU_ENABLED = booleanPreferencesKey("danmaku_enabled")
     val KEY_ADVANCED_PLUS_ONE = booleanPreferencesKey("danmaku_advanced_plus_one")
     val KEY_DANMAKU_OPACITY = intPreferencesKey("danmaku_opacity")
