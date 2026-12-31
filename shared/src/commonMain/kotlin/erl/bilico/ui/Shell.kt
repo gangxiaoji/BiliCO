@@ -142,7 +142,15 @@ fun MainShell(nav: NavState, container: AppContainer) {
     var feedRefreshTick by remember { mutableIntStateOf(0) }
     var dynamicRefreshTick by remember { mutableIntStateOf(0) }
 
-    val searchViewModel: SearchViewModel = viewModel { SearchViewModel(container.search) }
+    val searchHideHot by container.settings.searchHideHot.collectAsStateWithLifecycle()
+    val searchHideSuggest by container.settings.searchHideSuggest.collectAsStateWithLifecycle()
+    val searchViewModel: SearchViewModel = viewModel {
+        SearchViewModel(
+            repository = container.search,
+            initialHideHot = container.settings.searchHideHot.value,
+            initialHideSuggest = container.settings.searchHideSuggest.value,
+        )
+    }
     val searchState by searchViewModel.state.collectAsStateWithLifecycle()
     val searchHistory by container.settings.searchHistory.collectAsStateWithLifecycle()
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -156,6 +164,13 @@ fun MainShell(nav: NavState, container: AppContainer) {
         }
     }
     val feedPanelCovering = tab == 0 && panelMounted
+    LaunchedEffect(searchHideHot, searchHideSuggest) {
+        searchViewModel.updatePreferences(
+            hideHot = searchHideHot,
+            hideSuggest = searchHideSuggest,
+            loadHotImmediately = feedPanelCovering,
+        )
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 

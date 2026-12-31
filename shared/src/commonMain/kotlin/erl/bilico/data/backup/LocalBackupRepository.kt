@@ -158,6 +158,8 @@ internal class LocalBackupRepository(private val context: PlatformContext) {
             SettingsKeys.KEY_SEARCH_HISTORY.name,
             SettingsKeys.KEY_SEARCH_HOT_GRID.name,
             SettingsKeys.KEY_SEARCH_RESULT_GRID.name,
+            SettingsKeys.KEY_SEARCH_HIDE_HOT.name,
+            SettingsKeys.KEY_SEARCH_HIDE_SUGGEST.name,
             SettingsKeys.KEY_DANMAKU_ENABLED.name,
             SettingsKeys.KEY_ADVANCED_PLUS_ONE.name,
             SettingsKeys.KEY_DANMAKU_OPACITY.name,

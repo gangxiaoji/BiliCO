@@ -242,6 +242,8 @@ internal fun SearchPanelBody(
     val coverAspect by container.settings.feed.coverAspect.collectAsStateWithLifecycle()
     val searchHotGrid by container.settings.searchHotGrid.collectAsStateWithLifecycle()
     val searchResultGrid by container.settings.searchResultGrid.collectAsStateWithLifecycle()
+    val searchHideHot by container.settings.searchHideHot.collectAsStateWithLifecycle()
+    val searchHideSuggest by container.settings.searchHideSuggest.collectAsStateWithLifecycle()
     val coverWidthPx = remember(screenConfig.screenWidthDp, density, gridColumns) {
         val totalGap = 32.dp + 10.dp * (gridColumns - 1)
         val raw = with(density) { ((screenConfig.screenWidthDp.dp - totalGap) / gridColumns.toFloat()).roundToPx() }
@@ -321,6 +323,7 @@ internal fun SearchPanelBody(
                             query = state.query,
                             suggestions = state.suggestions,
                             suggestionsLoading = state.suggestionsLoading,
+                            hideSuggest = searchHideSuggest,
                             onPick = activeSelectKeyword,
                         )
                     } else {
@@ -328,6 +331,7 @@ internal fun SearchPanelBody(
                             hot = state.hot,
                             hotLoading = state.hotLoading,
                             hotGrid = searchHotGrid,
+                            hideHot = searchHideHot,
                             history = history,
                             onPick = activeSelectKeyword,
                             onDeleteHistory = { container.settings.removeSearchHistory(it) },

@@ -48,6 +48,8 @@ internal fun displaySettingsSections(
     dynamicCards: DynamicCardDisplaySettings,
     feedRefreshCount: Int,
     feedRefreshOnLaunch: Boolean,
+    searchHideHot: Boolean,
+    searchHideSuggest: Boolean,
     searchHotGrid: Boolean,
     searchResultGrid: Boolean,
     homeTabsSummary: String,
@@ -85,6 +87,8 @@ internal fun displaySettingsSections(
     onDynamicCardKindChange: (DynamicCommonCardKind, Boolean) -> Unit,
     onFeedRefreshCountChange: (Int) -> Unit,
     onFeedRefreshOnLaunchChange: (Boolean) -> Unit,
+    onSearchHideHotChange: (Boolean) -> Unit,
+    onSearchHideSuggestChange: (Boolean) -> Unit,
     onSearchHotGridChange: (Boolean) -> Unit,
     onSearchResultGridChange: (Boolean) -> Unit,
     onOpenHomeTabs: () -> Unit,
@@ -376,10 +380,26 @@ internal fun displaySettingsSections(
             )
         },
         SettingsEntry(
+            id = "search_hide_hot",
+            title = "隐藏热搜",
+            summary = "开启后搜索页不显示热搜榜，也不再请求热搜",
+            keywords = "搜索 热搜 隐藏 关闭 榜单 发现 推荐 search hot trending",
+        ) { pos ->
+            SettingsSwitchRow(
+                checked = searchHideHot,
+                onCheckedChange = onSearchHideHotChange,
+                title = "隐藏热搜",
+                summary = "开启后搜索页不显示热搜榜，也不再请求热搜",
+                modifier = Modifier.testTag("settings_search_hide_hot"),
+                cardListPosition = pos,
+            )
+        },
+        SettingsEntry(
             id = "search_hot_grid",
             title = "热搜网格布局",
             summary = "搜索框下的热搜词条以双列网格显示，关闭后为单列排布",
             keywords = "搜索 热搜 词条 网格 列表 双列 单列 排版",
+            visible = !searchHideHot,
         ) { pos ->
             SettingsSwitchRow(
                 checked = searchHotGrid,
@@ -387,6 +407,21 @@ internal fun displaySettingsSections(
                 title = "热搜网格布局",
                 summary = "搜索框下的热搜词条以双列网格显示，关闭后为单列排布",
                 modifier = Modifier.testTag("settings_search_hot_grid"),
+                cardListPosition = pos,
+            )
+        },
+        SettingsEntry(
+            id = "search_hide_suggest",
+            title = "隐藏搜索建议",
+            summary = "开启后输入关键词时不显示联想建议，也不再请求建议",
+            keywords = "搜索 建议 联想 提示 隐藏 关闭 search suggest",
+        ) { pos ->
+            SettingsSwitchRow(
+                checked = searchHideSuggest,
+                onCheckedChange = onSearchHideSuggestChange,
+                title = "隐藏搜索建议",
+                summary = "开启后输入关键词时不显示联想建议，也不再请求建议",
+                modifier = Modifier.testTag("settings_search_hide_suggest"),
                 cardListPosition = pos,
             )
         },
