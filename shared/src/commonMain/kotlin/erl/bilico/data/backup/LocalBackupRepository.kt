@@ -162,6 +162,7 @@ internal class LocalBackupRepository(private val context: PlatformContext) {
             SettingsKeys.KEY_ADVANCED_PLUS_ONE.name,
             SettingsKeys.KEY_DANMAKU_OPACITY.name,
             SettingsKeys.KEY_DANMAKU_FONT.name,
+            SettingsKeys.KEY_DANMAKU_FONT_FS.name,
             SettingsKeys.KEY_DANMAKU_AREA.name,
             SettingsKeys.KEY_DM_ALLOW_SCROLL.name,
             SettingsKeys.KEY_DM_ALLOW_TOP.name,

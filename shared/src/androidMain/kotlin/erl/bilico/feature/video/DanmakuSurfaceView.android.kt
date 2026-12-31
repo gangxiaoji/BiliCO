@@ -82,6 +82,7 @@ internal class DanmakuSurfaceView(context: Context) : View(context), Choreograph
         }
 
     private var settings: DanmakuSettings = DanmakuSettings()
+    private var fullscreen: Boolean = false
 
     var playing: Boolean = false
         set(value) {
@@ -157,10 +158,12 @@ internal class DanmakuSurfaceView(context: Context) : View(context), Choreograph
         updateFrameRateVote()
     }
 
-    fun applySettings(newSettings: DanmakuSettings) {
+    fun applySettings(newSettings: DanmakuSettings, fullscreen: Boolean = this.fullscreen) {
         val old = settings
-        if (old == newSettings) return
+        val oldFullscreen = this.fullscreen
+        if (old == newSettings && oldFullscreen == fullscreen) return
         settings = newSettings
+        this.fullscreen = fullscreen
 
         val filterChanged = old.allowScroll != newSettings.allowScroll ||
             old.allowTop != newSettings.allowTop ||
@@ -169,13 +172,20 @@ internal class DanmakuSurfaceView(context: Context) : View(context), Choreograph
             old.allowSpecial != newSettings.allowSpecial ||
             old.mergeDuplicates != newSettings.mergeDuplicates
 
+        val fontScaleChanged = old.effectiveFontScale(oldFullscreen) != newSettings.effectiveFontScale(fullscreen)
+
         val layoutChanged = filterChanged ||
-            old.fontScale != newSettings.fontScale ||
+            fontScaleChanged ||
             old.area != newSettings.area ||
             old.speed != newSettings.speed ||
             old.massiveMode != newSettings.massiveMode ||
             old.lineHeight != newSettings.lineHeight ||
             old.fontWeight != newSettings.fontWeight
+
+        val drawChanged = layoutChanged ||
+            old.enabled != newSettings.enabled ||
+            old.opacity != newSettings.opacity ||
+            old.strokeWidth != newSettings.strokeWidth
 
         if (old.fontWeight != newSettings.fontWeight) {
             updateTypeface(newSettings.fontWeight)
@@ -184,7 +194,7 @@ internal class DanmakuSurfaceView(context: Context) : View(context), Choreograph
             rebuildFilteredAndLayout()
         } else if (layoutChanged) {
             relayout()
-        } else {
+        } else if (drawChanged) {
             invalidate()
         }
         if (old.enabled != newSettings.enabled) {
@@ -349,7 +359,7 @@ internal class DanmakuSurfaceView(context: Context) : View(context), Choreograph
 
     private fun syncMeasureFontPx(): Float {
         val density = resources.displayMetrics.density
-        val fontPx = BASE_FONT_DP * density * (settings.fontScale / 100f)
+        val fontPx = BASE_FONT_DP * density * (settings.effectiveFontScale(fullscreen) / 100f)
         fillPaint.textSize = fontPx
         strokePaint.textSize = fontPx
         if (abs(cachedFontPx - fontPx) > 0.05f || cachedWeight != settings.fontWeight) {

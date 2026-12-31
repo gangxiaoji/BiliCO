@@ -26,7 +26,7 @@ enum class DefaultQuality(
  * 弹幕完整配置（对齐霹雳派 DanmakuConfig 与霹雳Plus PlDanmakuPanel）：
  * - 按类型屏蔽：滚动 / 顶部 / 底部 / 彩色 / 高级
  * - 功能开关：合并重复弹幕 / 海量弹幕模式
- * - 显示样式：区域 / 不透明度 / 字号 / 弹幕速度 / 描边粗细 / 字体粗细 / 行高
+ * - 显示样式：区域 / 不透明度 / 字号 / 全屏字号 / 弹幕速度 / 描边粗细 / 字体粗细 / 行高
  */
 data class DanmakuSettings(
     val enabled: Boolean = true,
@@ -41,8 +41,10 @@ data class DanmakuSettings(
     val area: Int = 1,
     /** 10..100 (%) */
     val opacity: Int = 100,
-    /** 50..200 (%) */
-    val fontScale: Int = 100,
+    /** 50..200 (%)，非全屏/半屏字号比例 */
+    val fontScale: Int = DEFAULT_FONT_SCALE,
+    /** 50..200 (%)，全屏字号比例 */
+    val fontScaleFullscreen: Int = DEFAULT_FONT_SCALE,
     /** 50..200 (%)，100% 对应 8 秒滚屏时长 */
     val speed: Int = 100,
     /** 0..30，对应 0.0..3.0dp 描边宽度（默认 16 = 1.6dp） */
@@ -76,4 +78,28 @@ data class DanmakuSettings(
 
     val scrollDurationMs: Long
         get() = (8_000L * 100L / speed.coerceIn(50, 200)).coerceIn(3_000L, 16_000L)
+
+    fun effectiveFontScale(fullscreen: Boolean): Int =
+        (if (fullscreen) fontScaleFullscreen else fontScale).coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE)
+
+    companion object {
+        const val MIN_FONT_SCALE = 50
+        const val MAX_FONT_SCALE = 200
+        const val DEFAULT_FONT_SCALE = 100
+    }
+}
+
+/**
+ * 解析持久化的半屏与全屏弹幕字号：
+ * 当全屏字号尚未单独写入时，继承当前半屏字号，避免老用户升级后全屏观感突变。
+ */
+internal fun resolveDanmakuFontScales(
+    storedFontScale: Int?,
+    storedFontScaleFullscreen: Int?,
+): Pair<Int, Int> {
+    val base = (storedFontScale ?: DanmakuSettings.DEFAULT_FONT_SCALE)
+        .coerceIn(DanmakuSettings.MIN_FONT_SCALE, DanmakuSettings.MAX_FONT_SCALE)
+    val fullscreen = (storedFontScaleFullscreen ?: base)
+        .coerceIn(DanmakuSettings.MIN_FONT_SCALE, DanmakuSettings.MAX_FONT_SCALE)
+    return base to fullscreen
 }

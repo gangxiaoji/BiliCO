@@ -287,12 +287,13 @@ internal fun BoxScope.VideoPlayerSlot(
             )
         },
         overlay = {
-            DanmakuOverlay(
+            DanmakuStageOverlay(
                 player = player,
                 items = danmakuController.items,
                 isPlaying = isPlaying,
                 settings = danmakuSettings,
                 modifier = Modifier.fillMaxSize(),
+                fullscreen = fullscreen,
             )
         },
         danmakuActions = rememberDanmakuActions(

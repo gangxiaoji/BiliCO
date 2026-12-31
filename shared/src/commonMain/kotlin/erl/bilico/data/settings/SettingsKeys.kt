@@ -46,6 +46,7 @@ internal object SettingsKeys {
     val KEY_ADVANCED_PLUS_ONE = booleanPreferencesKey("danmaku_advanced_plus_one")
     val KEY_DANMAKU_OPACITY = intPreferencesKey("danmaku_opacity")
     val KEY_DANMAKU_FONT = intPreferencesKey("danmaku_font_scale")
+    val KEY_DANMAKU_FONT_FS = intPreferencesKey("danmaku_font_scale_fs")
     val KEY_DANMAKU_AREA = intPreferencesKey("danmaku_area")
     val KEY_DM_ALLOW_SCROLL = booleanPreferencesKey("danmaku_allow_scroll")
     val KEY_DM_ALLOW_TOP = booleanPreferencesKey("danmaku_allow_top")

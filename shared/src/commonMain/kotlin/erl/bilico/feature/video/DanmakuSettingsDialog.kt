@@ -55,7 +55,7 @@ import kotlin.math.roundToInt
  * - 按类型屏蔽（滚动 / 顶部 / 底部 / 彩色 / 高级）
  * - 功能开关（合并重复弹幕 / 海量弹幕模式）
  * - 显示区域（1/4 屏 / 半屏 / 3/4 屏 / 全屏）
- * - 连续调节（不透明度 / 字号 / 弹幕速度 / 描边粗细 / 字体粗细 / 行高）
+ * - 连续调节（不透明度 / 字体大小 / 全屏字体大小 / 弹幕速度 / 描边粗细 / 字体粗细 / 行高）
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -223,6 +223,14 @@ internal fun DanmakuSettingsDialog(
                     formatValueText = { "$it%" },
                     valueRange = 50f..200f,
                     onCommit = repository::setDanmakuFontScale,
+                )
+
+                SliderSettingRow(
+                    label = "全屏字体大小",
+                    persistedValue = settings.fontScaleFullscreen,
+                    formatValueText = { "$it%" },
+                    valueRange = 50f..200f,
+                    onCommit = repository::setDanmakuFontScaleFullscreen,
                 )
 
                 SliderSettingRow(
