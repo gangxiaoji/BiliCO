@@ -198,6 +198,28 @@ class ImageOrigins {
         }
         return null
     }
+
+    /** 在宿主首帧尚未完成 onPlaced 时直接从已挂载缩略图取根坐标，避免首帧缺少过渡目标导致闪烁。 */
+    internal fun rootBoundsOf(url: String, density: Float): ThumbBounds? {
+        val list = slots[url] ?: return null
+        for (i in list.lastIndex downTo 0) {
+            val slot = list[i]
+            val coordinates = slot.coordinates?.takeIf { it.isAttached } ?: continue
+            val size = coordinates.size
+            if (size.width <= 0 || size.height <= 0) continue
+            val topLeft = coordinates.localToRoot(Offset.Zero)
+            val rect = Rect(
+                left = topLeft.x,
+                top = topLeft.y,
+                right = topLeft.x + size.width.toFloat(),
+                bottom = topLeft.y + size.height.toFloat(),
+            )
+            val radius = (slot.cornerRadius.value * density)
+                .coerceAtMost(minOf(rect.width, rect.height) / 2f)
+            return ThumbBounds(rect, radius, slot.aspect, slot.model)
+        }
+        return null
+    }
 }
 
 val LocalImageOrigins = staticCompositionLocalOf { ImageOrigins() }

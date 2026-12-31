@@ -331,6 +331,10 @@ internal fun ImageViewerOverlay(
                 requestUrl = requestUrl,
                 thumbModel = origins.modelOf(keyUrl),
                 original = originalPages[page] == true,
+                sourceWidth = images[page].width,
+                sourceHeight = images[page].height,
+                previewTargetWidthPx = widthPx,
+                biliClient = biliClient,
                 isCurrent = pagerState.currentPage == page,
                 isSettledElsewhere = pagerState.settledPage != page,
                 canPage = urls.size > 1,
@@ -342,7 +346,7 @@ internal fun ImageViewerOverlay(
                 origins = origins,
                 frame = frame,
                 onTap = { if (!frame.dismiss.exiting) chrome = !chrome },
-                onDismissRelease = { velocity, imageSize, imageTopLeft ->
+                onDismissRelease = { velocity, imageSize, imageTopLeft, crossfadeLongImageThumb ->
                     handleDismissRelease(
                         velocity = velocity,
                         dismiss = frame.dismiss,
@@ -353,6 +357,7 @@ internal fun ImageViewerOverlay(
                         scope = scope,
                         imageSize = imageSize,
                         imageTopLeft = imageTopLeft,
+                        crossfadeLongImageThumb = crossfadeLongImageThumb,
                         onCloseImmediate = { host.closeImmediate(session) },
                     )
                 },

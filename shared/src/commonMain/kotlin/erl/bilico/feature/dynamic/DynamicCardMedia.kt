@@ -613,6 +613,7 @@ internal fun DynamicImageGrid(
         } else {
             null
         }
+        val isLongImage = trueAspect != null && trueAspect < LongImageAspect
         Box(
             modifier = modifier
                 .width(singleWidthDp)
@@ -626,6 +627,7 @@ internal fun DynamicImageGrid(
                 model = url,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                alignment = if (isLongImage) Alignment.TopCenter else Alignment.Center,
                 modifier = Modifier.fillMaxSize(),
             )
         }
