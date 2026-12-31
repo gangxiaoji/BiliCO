@@ -31,7 +31,7 @@ import erl.bilico.data.model.LiveCandidate
 import erl.bilico.data.settings.GestureStepSettings
 import erl.bilico.di.AppContainer
 import erl.bilico.feature.video.DanmakuActionCallbacks
-import erl.bilico.feature.video.DanmakuOverlay
+import erl.bilico.feature.video.DanmakuStageOverlay
 import erl.bilico.feature.video.DanmakuSettingsDialog
 import erl.bilico.feature.video.DanmakuTimeline
 import erl.bilico.feature.video.FIXED_DURATION_MS
@@ -501,13 +501,14 @@ fun LiveRoomScreen(
                     )
                 },
                 overlay = {
-                    DanmakuOverlay(
+                    DanmakuStageOverlay(
                         player = player,
                         items = overlayItems.toList(),
                         isPlaying = isPlaying,
                         settings = danmakuSettings,
                         modifier = Modifier.fillMaxSize(),
                         timeline = overlayTimeline,
+                        fullscreen = fullscreen,
                     )
                 },
                 danmakuActions = DanmakuActionCallbacks(

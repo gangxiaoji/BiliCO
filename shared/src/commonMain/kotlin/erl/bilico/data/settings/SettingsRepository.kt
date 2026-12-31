@@ -40,6 +40,7 @@ import erl.bilico.data.settings.SettingsKeys.KEY_LINE_SWITCH_HINT
 import erl.bilico.data.settings.SettingsKeys.KEY_DANMAKU_AREA
 import erl.bilico.data.settings.SettingsKeys.KEY_DANMAKU_ENABLED
 import erl.bilico.data.settings.SettingsKeys.KEY_DANMAKU_FONT
+import erl.bilico.data.settings.SettingsKeys.KEY_DANMAKU_FONT_FS
 import erl.bilico.data.settings.SettingsKeys.KEY_DANMAKU_OPACITY
 import erl.bilico.data.settings.SettingsKeys.KEY_DARK_MODE
 import erl.bilico.data.settings.SettingsKeys.KEY_DETAIL_AUTO_PLAY
@@ -353,8 +354,11 @@ class SettingsRepository(
     private val _danmakuOpacity = MutableStateFlow(100)
     val danmakuOpacity: StateFlow<Int> = _danmakuOpacity.asStateFlow()
 
-    private val _danmakuFontScale = MutableStateFlow(100)
+    private val _danmakuFontScale = MutableStateFlow(DanmakuSettings.DEFAULT_FONT_SCALE)
     val danmakuFontScale: StateFlow<Int> = _danmakuFontScale.asStateFlow()
+
+    private val _danmakuFontScaleFullscreen = MutableStateFlow(DanmakuSettings.DEFAULT_FONT_SCALE)
+    val danmakuFontScaleFullscreen: StateFlow<Int> = _danmakuFontScaleFullscreen.asStateFlow()
 
     private val _danmakuArea = MutableStateFlow(1)
     val danmakuArea: StateFlow<Int> = _danmakuArea.asStateFlow()
@@ -657,6 +661,10 @@ class SettingsRepository(
         _toyGameFavorites.value = decodeToyGameEntries(prefs[KEY_TOY_FAVORITES])
         _searchHotGrid.value = prefs[KEY_SEARCH_HOT_GRID] ?: true
         _searchResultGrid.value = prefs[KEY_SEARCH_RESULT_GRID] ?: false
+        val (baseFontScale, fullscreenFontScale) = resolveDanmakuFontScales(
+            storedFontScale = prefs[KEY_DANMAKU_FONT],
+            storedFontScaleFullscreen = prefs[KEY_DANMAKU_FONT_FS],
+        )
         val dm = DanmakuSettings(
             enabled = prefs[KEY_DANMAKU_ENABLED] ?: true,
             allowScroll = prefs[KEY_DM_ALLOW_SCROLL] ?: true,
@@ -668,7 +676,8 @@ class SettingsRepository(
             massiveMode = prefs[KEY_DM_MASSIVE] ?: false,
             area = (prefs[KEY_DANMAKU_AREA] ?: 1).coerceIn(0, 3),
             opacity = (prefs[KEY_DANMAKU_OPACITY] ?: 100).coerceIn(10, 100),
-            fontScale = (prefs[KEY_DANMAKU_FONT] ?: 100).coerceIn(50, 200),
+            fontScale = baseFontScale,
+            fontScaleFullscreen = fullscreenFontScale,
             speed = (prefs[KEY_DM_SPEED] ?: 100).coerceIn(50, 200),
             strokeWidth = (prefs[KEY_DM_STROKE] ?: 16).coerceIn(0, 30),
             fontWeight = (prefs[KEY_DM_WEIGHT] ?: 6).coerceIn(1, 9),
@@ -798,6 +807,7 @@ class SettingsRepository(
         _danmakuEnabled.value = dm.enabled
         _danmakuOpacity.value = dm.opacity
         _danmakuFontScale.value = dm.fontScale
+        _danmakuFontScaleFullscreen.value = dm.fontScaleFullscreen
         _danmakuArea.value = dm.area
     }
 
@@ -1255,9 +1265,28 @@ class SettingsRepository(
     }
 
     fun setDanmakuFontScale(value: Int) {
-        val v = value.coerceIn(50, 200)
+        val v = value.coerceIn(DanmakuSettings.MIN_FONT_SCALE, DanmakuSettings.MAX_FONT_SCALE)
+        val currentFs = _danmakuSettings.value.fontScaleFullscreen
+        val isLoaded = _loaded.value
         syncDanmakuState(_danmakuSettings.value.copy(fontScale = v))
-        scope.launch { context.biliDataStore.edit { it[KEY_DANMAKU_FONT] = v } }
+        scope.launch {
+            context.biliDataStore.edit {
+                if (it[KEY_DANMAKU_FONT_FS] == null) {
+                    val inheritedFs = if (isLoaded) currentFs else (it[KEY_DANMAKU_FONT] ?: currentFs)
+                    it[KEY_DANMAKU_FONT_FS] = inheritedFs.coerceIn(
+                        DanmakuSettings.MIN_FONT_SCALE,
+                        DanmakuSettings.MAX_FONT_SCALE,
+                    )
+                }
+                it[KEY_DANMAKU_FONT] = v
+            }
+        }
+    }
+
+    fun setDanmakuFontScaleFullscreen(value: Int) {
+        val v = value.coerceIn(DanmakuSettings.MIN_FONT_SCALE, DanmakuSettings.MAX_FONT_SCALE)
+        syncDanmakuState(_danmakuSettings.value.copy(fontScaleFullscreen = v))
+        scope.launch { context.biliDataStore.edit { it[KEY_DANMAKU_FONT_FS] = v } }
     }
 
     fun setDanmakuArea(value: Int) {
@@ -1305,6 +1334,7 @@ class SettingsRepository(
                 it[KEY_DANMAKU_AREA] = defaults.area
                 it[KEY_DANMAKU_OPACITY] = defaults.opacity
                 it[KEY_DANMAKU_FONT] = defaults.fontScale
+                it[KEY_DANMAKU_FONT_FS] = defaults.fontScaleFullscreen
                 it[KEY_DM_SPEED] = defaults.speed
                 it[KEY_DM_STROKE] = defaults.strokeWidth
                 it[KEY_DM_WEIGHT] = defaults.fontWeight

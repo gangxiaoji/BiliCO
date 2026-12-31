@@ -98,6 +98,10 @@ internal class StageDanmakuCompensation(
         return if (fullscreenProvider()) p < ENTER_DANMAKU_SWITCH_PROGRESS else p <= EXIT_DANMAKU_SWITCH_PROGRESS
     }
 
+    /** 应用内横竖屏过渡中在透明度归零的中点切换全屏状态，避免淡出帧内弹幕字号提前跳变。 */
+    fun effectiveFullscreen(fallbackFullscreen: Boolean): Boolean =
+        if (activeProvider()) !usePortraitBox() else fallbackFullscreen
+
     fun useSplitTargetBox(): Boolean = !usePortraitBox() && splitTransitionActiveProvider()
 
     fun alpha(): Float {

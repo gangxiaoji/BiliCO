@@ -125,6 +125,14 @@ internal fun DanmakuSettingsSheet(
                         valueRange = 50f..200f,
                         cardListPosition = CardListPosition.Middle,
                     )
+                    DraftSliderPreference(
+                        persistedValue = settings.fontScaleFullscreen,
+                        onCommit = repository::setDanmakuFontScaleFullscreen,
+                        title = "全屏字号",
+                        formatValueText = { "$it%" },
+                        valueRange = 50f..200f,
+                        cardListPosition = CardListPosition.Middle,
+                    )
                     OverlayDropdownPreference(
                         items = AREA_LABELS,
                         selectedIndex = settings.area.coerceIn(0, AREA_LABELS.lastIndex),

@@ -27,7 +27,7 @@ import erl.bilico.feature.comment.ReplyThreadController
 import erl.bilico.feature.download.PgcDownloadDialog
 import erl.bilico.feature.video.CollapsedVideoBar
 import erl.bilico.feature.video.DanmakuController
-import erl.bilico.feature.video.DanmakuOverlay
+import erl.bilico.feature.video.DanmakuStageOverlay
 import erl.bilico.feature.video.DanmakuSettingsDialog
 import erl.bilico.feature.video.FullscreenDanmakuComposer
 import erl.bilico.feature.video.LocalPortraitSlotHeight
@@ -528,12 +528,13 @@ fun PgcScreen(
                     )
                 },
                 overlay = {
-                    DanmakuOverlay(
+                    DanmakuStageOverlay(
                         player = player,
                         items = danmakuController.items,
                         isPlaying = isPlaying,
                         settings = danmakuSettings,
                         modifier = Modifier.fillMaxSize(),
+                        fullscreen = fullscreen,
                     )
                 },
                 danmakuActions = rememberDanmakuActions(

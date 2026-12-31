@@ -28,7 +28,6 @@ internal actual fun DanmakuOverlay(
     val active = isTop && !minimized
     val interaction = LocalDanmakuInteraction.current
     val exoPlayer = if (isTop) player?.exoPlayer else null
-
     AndroidView(
         factory = { context ->
             DanmakuSurfaceView(context).apply {
