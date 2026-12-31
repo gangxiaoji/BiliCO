@@ -35,7 +35,7 @@ private val imageHeaderInterceptor = Interceptor { chain ->
  * Android 图片专用 OkHttp 客户端：提高单主机并发与 HTTP/2 连接池复用，
  * 刻意不附带 Cookie，避免把登录态发往图床或第三方域名。
  */
-private val imageOkHttpClient: OkHttpClient by lazy {
+internal val imageOkHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
         .addInterceptor(imageHeaderInterceptor)
         .dispatcher(

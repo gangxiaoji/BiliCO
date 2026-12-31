@@ -106,6 +106,7 @@ internal class DragDismissState {
     var exitThumb: ThumbBounds? by mutableStateOf(null)
     var exitAspect: Float? by mutableStateOf(null)
     var exitMapping: ViewerRectMapping? by mutableStateOf(null)
+    var exitCrossfadeThumb by mutableStateOf(false)
     var exitFlyTarget by mutableStateOf(Offset.Zero)
     var animJob: Job? = null
 
@@ -133,6 +134,7 @@ internal class DragDismissState {
     fun startDrag(focus: Offset) {
         animJob?.cancel()
         exitMapping = null
+        exitCrossfadeThumb = false
         pivot = focus - Offset(boxSize.width / 2f, boxSize.height / 2f)
         dragOffset = Offset.Zero
         active = true
@@ -153,6 +155,7 @@ internal class DragDismissState {
         active = false
         dragOffset = Offset.Zero
         exitMapping = null
+        exitCrossfadeThumb = false
     }
 }
 
@@ -176,6 +179,7 @@ internal fun handleDismissRelease(
     scope: CoroutineScope,
     imageSize: ComposeSize? = null,
     imageTopLeft: Offset? = null,
+    crossfadeLongImageThumb: Boolean = false,
     onCloseImmediate: () -> Unit,
 ) {
     if (dismiss.exiting) return
@@ -248,7 +252,7 @@ internal fun handleDismissRelease(
         // 长图整图比屏幕高，靠「当前可见区域 → 缩略图裁切区域」的矩形映射回缩；
         // 拿不到图片实际落点时才退回淡出。
         val hasThumb = thumb != null && restFrame != null &&
-            (!longImage || (imageSize != null && imageTopLeft != null))
+            (!longImage || crossfadeLongImageThumb || (imageSize != null && imageTopLeft != null))
 
         if (hasThumb) {
             val source = thumb.rect
@@ -262,8 +266,19 @@ internal fun handleDismissRelease(
             dismiss.exitThumb = thumb
             dismiss.exitAspect = effectiveAspect
             dismiss.exitHasThumb = true
-            dismiss.exitMapping = if (longImage && imageSize != null && imageTopLeft != null) {
-                longImageMapping(
+            dismiss.exitCrossfadeThumb = longImage && crossfadeLongImageThumb
+            val topAlignCrop = thumb.model?.contains("_1c.") != true
+            dismiss.exitMapping = when {
+                longImage && crossfadeLongImageThumb -> viewportLongImageMapping(
+                    boxSize = dismiss.boxSize,
+                    thumbRect = source,
+                    startScale = startScale,
+                    startTranslation = startTranslation,
+                    topAlignCrop = topAlignCrop,
+                    imageSize = imageSize,
+                    imageTopLeft = imageTopLeft,
+                )
+                longImage && imageSize != null && imageTopLeft != null -> longImageMapping(
                     boxSize = dismiss.boxSize,
                     imageSize = imageSize,
                     imageTopLeft = imageTopLeft,
@@ -271,9 +286,9 @@ internal fun handleDismissRelease(
                     thumbRect = source,
                     startScale = startScale,
                     startTranslation = startTranslation,
+                    topAlignCrop = topAlignCrop,
                 )
-            } else {
-                null
+                else -> null
             }
 
             coroutineScope {
@@ -305,6 +320,7 @@ internal fun handleDismissRelease(
             val flyDistance = minOf(w, h).coerceAtLeast(1f) * 0.42f
             dismiss.exitHasThumb = false
             dismiss.exitMapping = null
+            dismiss.exitCrossfadeThumb = false
             dismiss.exitFlyTarget = startTranslation + dir * flyDistance
 
             coroutineScope {
@@ -393,6 +409,7 @@ internal fun longImageMapping(
     thumbRect: Rect,
     startScale: Float,
     startTranslation: Offset,
+    topAlignCrop: Boolean = false,
 ): ViewerRectMapping {
     val w = boxSize.width.toFloat().coerceAtLeast(1f)
     val h = boxSize.height.toFloat().coerceAtLeast(1f)
@@ -400,7 +417,11 @@ internal fun longImageMapping(
         .takeIf { it > 0f } ?: imageAspect
     val crop = if (imageAspect < targetAspect) {
         val cropHeight = imageSize.width / targetAspect
-        Rect(0f, (imageSize.height - cropHeight) / 2f, imageSize.width, (imageSize.height + cropHeight) / 2f)
+        if (topAlignCrop) {
+            Rect(0f, 0f, imageSize.width, cropHeight.coerceAtMost(imageSize.height))
+        } else {
+            Rect(0f, (imageSize.height - cropHeight) / 2f, imageSize.width, (imageSize.height + cropHeight) / 2f)
+        }
     } else {
         val cropWidth = imageSize.height * targetAspect
         Rect((imageSize.width - cropWidth) / 2f, 0f, (imageSize.width + cropWidth) / 2f, imageSize.height)
@@ -448,12 +469,71 @@ private fun GraphicsLayerScope.applyViewerMapping(
     clip = true
 }
 
-private fun lerpRect(from: Rect, to: Rect, t: Float): Rect = Rect(
+/**
+ * 切片长图仅解码当前可见切片，退场/进场不再扫过未解码的中段；
+ * 单张长图与列表缩略图同为顶部对齐，因此在底部余量充足时保留全宽顶部裁切，否则退回视口内等比裁切避免露底。
+ */
+internal fun viewportLongImageMapping(
+    boxSize: IntSize,
+    thumbRect: Rect,
+    startScale: Float,
+    startTranslation: Offset,
+    topAlignCrop: Boolean = false,
+    imageSize: ComposeSize? = null,
+    imageTopLeft: Offset? = null,
+): ViewerRectMapping {
+    val w = boxSize.width.toFloat().coerceAtLeast(1f)
+    val h = boxSize.height.toFloat().coerceAtLeast(1f)
+    val viewAspect = w / h
+    val targetAspect = (thumbRect.width / thumbRect.height.coerceAtLeast(1f))
+        .takeIf { it > 0f } ?: viewAspect
+    val cropH = w / targetAspect
+    val bottomExtra = if (imageSize != null && imageTopLeft != null) {
+        (imageSize.height + imageTopLeft.y - h).coerceAtLeast(0f)
+    } else {
+        0f
+    }
+    val canKeepFullWidthTop = topAlignCrop && (cropH <= h || bottomExtra >= cropH - h)
+    val windowEnd = when {
+        canKeepFullWidthTop -> Rect(0f, 0f, w, cropH)
+        viewAspect > targetAspect -> {
+            val cropW = h * targetAspect
+            Rect((w - cropW) / 2f, 0f, (w + cropW) / 2f, h)
+        }
+        else -> {
+            val cropHeight = w / targetAspect
+            if (topAlignCrop) {
+                Rect(0f, 0f, w, cropHeight)
+            } else {
+                Rect(0f, (h - cropHeight) / 2f, w, (h + cropHeight) / 2f)
+            }
+        }
+    }
+    val halfW = w * startScale / 2f
+    val halfH = h * startScale / 2f
+    val center = Offset(w / 2f + startTranslation.x, h / 2f + startTranslation.y)
+    return ViewerRectMapping(
+        windowStart = Rect(0f, 0f, w, h),
+        windowEnd = windowEnd,
+        destStart = Rect(center.x - halfW, center.y - halfH, center.x + halfW, center.y + halfH),
+        destEnd = thumbRect,
+    )
+}
+
+internal fun lerpRect(from: Rect, to: Rect, t: Float): Rect = Rect(
     lerp(from.left, to.left, t),
     lerp(from.top, to.top, t),
     lerp(from.right, to.right, t),
     lerp(from.bottom, to.bottom, t),
 )
+
+internal fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+internal fun rectWindowShape(left: Float, top: Float, width: Float, height: Float, radius: Float): Shape =
+    RectWindow(left, top, width, height, radius)
 
 internal fun GraphicsLayerScope.settle() {
     alpha = 1f
@@ -472,6 +552,7 @@ internal fun GraphicsLayerScope.openFrame(
     aspect: Float?,
     imageSize: ComposeSize? = null,
     imageTopLeft: Offset? = null,
+    crossfadeLongImageThumb: Boolean = false,
 ) {
     if (size.width <= 0f || size.height <= 0f) {
         settle()
@@ -481,6 +562,29 @@ internal fun GraphicsLayerScope.openFrame(
     val rest = (aspect ?: source?.let { it.width / it.height })
         ?.let { restSize(size.width, size.height, it) }
     val longImage = rest != null && rest.height > size.height + 0.5f
+    val topAlignCrop = thumb?.model?.contains("_1c.") != true
+    if (longImage && source != null && crossfadeLongImageThumb) {
+        val exit = viewportLongImageMapping(
+            boxSize = IntSize(size.width.toInt(), size.height.toInt()),
+            thumbRect = source,
+            startScale = 1f,
+            startTranslation = Offset.Zero,
+            topAlignCrop = topAlignCrop,
+            imageSize = imageSize,
+            imageTopLeft = imageTopLeft,
+        )
+        applyViewerMapping(
+            mapping = ViewerRectMapping(
+                windowStart = exit.windowEnd,
+                windowEnd = exit.windowStart,
+                destStart = exit.destEnd,
+                destEnd = exit.destStart,
+            ),
+            progress = progress,
+            radius = lerp(thumb.cornerRadius, 0f, progress),
+        )
+        return
+    }
     if (longImage && source != null && imageSize != null && imageTopLeft != null) {
         val exit = longImageMapping(
             boxSize = IntSize(size.width.toInt(), size.height.toInt()),
@@ -490,6 +594,7 @@ internal fun GraphicsLayerScope.openFrame(
             thumbRect = source,
             startScale = 1f,
             startTranslation = Offset.Zero,
+            topAlignCrop = topAlignCrop,
         )
         // 进场方向与退场相反：缩略图的裁切块 → 当前可见的整屏。
         applyViewerMapping(

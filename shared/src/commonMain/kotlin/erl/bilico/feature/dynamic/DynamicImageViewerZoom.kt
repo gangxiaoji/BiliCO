@@ -9,10 +9,12 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,7 +27,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size as ComposeSize
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -40,7 +44,12 @@ import androidx.compose.ui.util.lerp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Size
+import erl.bilico.data.network.BiliClient
+import erl.bilico.platform.LONG_IMAGE_ORIGINAL_MAX_WIDTH
+import erl.bilico.platform.LONG_IMAGE_TILE_THRESHOLD_HEIGHT
+import erl.bilico.platform.LONG_IMAGE_TILE_THRESHOLD_WIDTH
 import erl.bilico.ui.ImageOrigins
+import erl.bilico.ui.ThumbBounds
 import io.github.suqi8.coui.kmp.utils.CouiHapticEffect
 import io.github.suqi8.coui.kmp.utils.rememberCouiHaptic
 import kotlinx.coroutines.Job
@@ -55,6 +64,10 @@ internal fun ZoomableImage(
     requestUrl: String,
     thumbModel: String?,
     original: Boolean,
+    sourceWidth: Int,
+    sourceHeight: Int,
+    previewTargetWidthPx: Int,
+    biliClient: BiliClient?,
     isCurrent: Boolean,
     isSettledElsewhere: Boolean,
     canPage: Boolean,
@@ -64,7 +77,7 @@ internal fun ZoomableImage(
     origins: ImageOrigins,
     frame: ViewerFrame,
     onTap: () -> Unit,
-    onDismissRelease: (Velocity, ComposeSize, Offset) -> Unit,
+    onDismissRelease: (Velocity, ComposeSize, Offset, Boolean) -> Unit,
 ) {
     val context = coil3.compose.LocalPlatformContext.current
     val scope = rememberCoroutineScope()
@@ -81,6 +94,8 @@ internal fun ZoomableImage(
     val glide = remember { mutableStateOf<Job?>(null) }
     var loaded by remember(keyUrl, requestUrl) { mutableStateOf(false) }
     var reveal by remember(keyUrl, requestUrl) { mutableFloatStateOf(0f) }
+    var tileUnavailable by remember(keyUrl, requestUrl) { mutableStateOf(false) }
+    var hasTiledContent by remember(keyUrl) { mutableStateOf(false) }
     var thumbIntrinsicAspect by remember(thumbModel) { mutableStateOf<Float?>(null) }
 
     val couiHaptic = rememberCouiHaptic()
@@ -88,6 +103,11 @@ internal fun ZoomableImage(
 
     val effectiveAspect = frame.aspects[keyUrl] ?: origins.aspectOf(keyUrl)
     val thumbAspect = thumbIntrinsicAspect ?: thumbModel?.takeIf { it.contains("_1c.") }?.let { 1f }
+    val isLongAspect = effectiveAspect != null && effectiveAspect < LongImageAspect
+    val knownLarge = sourceHeight > LONG_IMAGE_TILE_THRESHOLD_HEIGHT || sourceWidth > LONG_IMAGE_TILE_THRESHOLD_WIDTH
+    val unknownSourceSize = sourceWidth <= 0 || sourceHeight <= 0
+    val useTiled = isLongAspect && (knownLarge || unknownSourceSize) && !tileUnavailable
+    val tileTargetWidthPx = if (original) LONG_IMAGE_ORIGINAL_MAX_WIDTH else previewTargetWidthPx
 
     val screenWidthPx = with(density) { LocalScreenConfig.current.screenWidthDp.dp.roundToPx() }
     val decodeSize = effectiveAspect?.takeIf { it < LongImageAspect }?.let { aspect ->
@@ -241,7 +261,50 @@ internal fun ZoomableImage(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val layoutBox = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+            IntSize(constraints.maxWidth, constraints.maxHeight)
+        } else {
+            box
+        }
+        val activeBox = if (box != IntSize.Zero) box else layoutBox
+
+        fun activeShown(): ComposeSize {
+            val aspect = effectiveAspect ?: return ComposeSize(activeBox.width.toFloat(), activeBox.height.toFloat())
+            return restSize(activeBox.width.toFloat(), activeBox.height.toFloat(), aspect)
+        }
+
+        fun activeRenderOffset(): Offset {
+            if (placed || effectiveAspect == null || activeBox == IntSize.Zero) return offset
+            val s = activeShown()
+            return Offset(0f, max(0f, (s.height - activeBox.height) / 2f))
+        }
+
+        val isOpenOrBackTransition by remember(frame, progress) {
+            derivedStateOf {
+                !frame.dismiss.active && !frame.dismiss.exiting && progress() < 1f
+            }
+        }
+        var transitionThumb by remember(keyUrl) {
+            mutableStateOf(
+                frame.host?.let { origins.boundsOf(keyUrl, it, density.density) }
+                    ?: origins.rootBoundsOf(keyUrl, density.density),
+            )
+        }
+        LaunchedEffect(keyUrl, isCurrent, isOpenOrBackTransition, frame.host) {
+            val host = frame.host
+            if (isCurrent && host != null && (isOpenOrBackTransition || transitionThumb == null)) {
+                transitionThumb = origins.boundsOf(keyUrl, host, density.density)
+                    ?.also { frame.thumbs[keyUrl] = it }
+            }
+        }
+        val activeOverlayThumb: ThumbBounds? = when {
+            !useTiled || !isCurrent || thumbModel == null -> null
+            frame.dismiss.exiting && frame.dismiss.exitCrossfadeThumb && frame.dismiss.exitMapping != null -> frame.dismiss.exitThumb
+            isOpenOrBackTransition && scale <= 1f + ZoomEpsilon -> transitionThumb ?: frame.thumbs[keyUrl]
+            else -> null
+        }
+
         // 视觉层独立做进场与拖拽退出变换；手势层留在屏幕静止坐标系内保证距离与速度采样不失真。
         Box(
             Modifier
@@ -271,16 +334,27 @@ internal fun ZoomableImage(
                                     origins.boundsOf(keyUrl, host, density.density)
                                         ?.also { frame.thumbs[keyUrl] = it }
                                 } else {
-                                    null
+                                    origins.rootBoundsOf(keyUrl, density.density)
                                 }
-                                val thumb = liveThumb ?: frame.thumbs[keyUrl]
+                                val thumb = liveThumb ?: transitionThumb ?: frame.thumbs[keyUrl]
                                 val zoomedNow = scale > 1f + ZoomEpsilon
+                                val s = activeShown()
+                                val o = activeRenderOffset()
+                                val topLeft = if (activeBox == IntSize.Zero) {
+                                    Offset.Zero
+                                } else {
+                                    Offset(
+                                        (activeBox.width - s.width) / 2f + o.x,
+                                        (activeBox.height - s.height) / 2f + o.y,
+                                    )
+                                }
                                 openFrame(
                                     progress = p,
                                     thumb = thumb,
                                     aspect = frame.aspects[keyUrl] ?: thumb?.aspect,
-                                    imageSize = if (zoomedNow) null else shown(),
-                                    imageTopLeft = if (zoomedNow) null else imageTopLeft(),
+                                    imageSize = if (zoomedNow) null else s,
+                                    imageTopLeft = if (zoomedNow) null else topLeft,
+                                    crossfadeLongImageThumb = useTiled && !zoomedNow,
                                 )
                             }
                         }
@@ -296,21 +370,22 @@ internal fun ZoomableImage(
                         // 退场才能整幅「缩回缩略图」，而不是放大画面原地淡出。
                         val p = progress()
                         val zoomFade = if (p >= 1f) 1f else p
+                        val o = activeRenderOffset()
                         if (zoomFade < 1f && scale > 1f + ZoomEpsilon) {
                             scaleX = lerp(1f, scale, zoomFade)
                             scaleY = scaleX
-                            translationX = offset.x * zoomFade
-                            translationY = offset.y * zoomFade
+                            translationX = o.x * zoomFade
+                            translationY = o.y * zoomFade
                         } else {
                             scaleX = scale
                             scaleY = scale
-                            translationX = offset.x
-                            translationY = offset.y
+                            translationX = o.x
+                            translationY = o.y
                         }
                     },
             ) {
-                val rest = shown()
-                val resting = if (box != IntSize.Zero && effectiveAspect != null) {
+                val rest = activeShown()
+                val resting = if (activeBox != IntSize.Zero && effectiveAspect != null) {
                     Modifier.requiredSize(
                         with(density) { rest.width.toDp() },
                         with(density) { rest.height.toDp() },
@@ -319,9 +394,9 @@ internal fun ZoomableImage(
                     Modifier.fillMaxSize()
                 }
                 Box(Modifier.align(Alignment.Center).then(resting)) {
-                    if (thumbModel != null && (!loaded || reveal < 1f)) {
+                    if (thumbModel != null && ((useTiled && !hasTiledContent) || (!useTiled && (!loaded || reveal < 1f)))) {
                         val thumbModifier = if (
-                            box != IntSize.Zero &&
+                            activeBox != IntSize.Zero &&
                             effectiveAspect != null &&
                             thumbAspect != null &&
                             abs(thumbAspect - effectiveAspect) > 0.02f
@@ -351,20 +426,95 @@ internal fun ZoomableImage(
                             },
                         )
                     }
-                    AsyncImage(
-                        model = model,
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = reveal },
-                        onSuccess = { state ->
-                            val picture = state.painter.intrinsicSize
-                            if (picture.width > 0f && picture.height > 0f) {
-                                frame.aspects[keyUrl] = picture.width / picture.height
-                            }
-                            loaded = true
-                        },
-                    )
+                    if (useTiled) {
+                        LongImageTiledLayer(
+                            keyUrl = keyUrl,
+                            requestUrl = requestUrl,
+                            targetWidthPx = tileTargetWidthPx,
+                            box = activeBox,
+                            rest = rest,
+                            scale = { scale },
+                            offsetY = { activeRenderOffset().y },
+                            isCurrent = isCurrent,
+                            isSettledElsewhere = isSettledElsewhere,
+                            biliClient = biliClient,
+                            onDimensions = { w, h ->
+                                if (w > 0 && h > 0) {
+                                    frame.aspects[keyUrl] = w.toFloat() / h.toFloat()
+                                }
+                            },
+                            onFirstTileReady = { loaded = true },
+                            onHasContentChange = { hasTiledContent = it },
+                            onUnavailable = { tileUnavailable = true },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = if (hasTiledContent) 1f else reveal },
+                        )
+                    } else {
+                        AsyncImage(
+                            model = model,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = reveal },
+                            onSuccess = { state ->
+                                val picture = state.painter.intrinsicSize
+                                if (picture.width > 0f && picture.height > 0f) {
+                                    frame.aspects[keyUrl] = picture.width / picture.height
+                                }
+                                loaded = true
+                            },
+                        )
+                    }
                 }
+            }
+        }
+
+        if (activeOverlayThumb != null && activeBox.width > 0 && activeBox.height > 0) {
+            val thumbRect = activeOverlayThumb.rect
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .requiredSize(
+                        with(density) { thumbRect.width.toDp() },
+                        with(density) { thumbRect.height.toDp() },
+                    )
+                    .graphicsLayer {
+                        val d = frame.dismiss
+                        val mapping = d.exitMapping
+                        val t: Float
+                        val dest: Rect
+                        val radius: Float
+                        if (d.exiting && d.exitCrossfadeThumb && mapping != null) {
+                            t = d.exitProgress.value.coerceIn(0f, 1f)
+                            dest = lerpRect(mapping.destStart, mapping.destEnd, t)
+                            radius = lerp(0f, activeOverlayThumb.cornerRadius, t)
+                        } else {
+                            t = (1f - progress()).coerceIn(0f, 1f)
+                            dest = lerpRect(Rect(0f, 0f, activeBox.width.toFloat(), activeBox.height.toFloat()), thumbRect, t)
+                            radius = lerp(0f, activeOverlayThumb.cornerRadius, t)
+                        }
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        scaleX = dest.width / thumbRect.width.coerceAtLeast(1f)
+                        scaleY = dest.height / thumbRect.height.coerceAtLeast(1f)
+                        translationX = dest.left
+                        translationY = dest.top
+                        val avgScale = ((scaleX + scaleY) / 2f).coerceAtLeast(0.001f)
+                        shape = rectWindowShape(0f, 0f, size.width, size.height, radius / avgScale)
+                        clip = true
+                        alpha = smoothStep(0.12f, 0.82f, t)
+                    },
+            ) {
+                AsyncImage(
+                    model = thumbModel,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = if (activeOverlayThumb.model?.contains("_1c.") != true) {
+                        Alignment.TopCenter
+                    } else {
+                        Alignment.Center
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
 
@@ -389,7 +539,7 @@ internal fun ZoomableImage(
                         },
                         onRelease = { velocity, taken ->
                             if (mode == GestureMode.DISMISS || (frame.dismiss.active && !frame.dismiss.exiting)) {
-                                currentOnDismissRelease(velocity, shown(), imageTopLeft())
+                                currentOnDismissRelease(velocity, shown(), imageTopLeft(), useTiled)
                             } else if (scale < 1f - ZoomEpsilon) {
                                 rebound()
                             } else if (taken) {
