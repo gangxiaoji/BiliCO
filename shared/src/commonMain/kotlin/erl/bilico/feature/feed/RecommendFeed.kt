@@ -1,22 +1,39 @@
 package erl.bilico.feature.feed
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -30,7 +47,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import erl.bilico.platform.LocalScreenConfig
 import erl.bilico.platform.LocalPlatformContext
 import erl.bilico.platform.WideScreenMinWidthDp
@@ -39,6 +59,8 @@ import erl.bilico.platform.quantizeCoverWidthPx
 import erl.bilico.platform.rememberHorizontalSafePadding
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,6 +72,7 @@ import coil3.request.ImageRequest
 import erl.bilico.data.model.FeedVideo
 import erl.bilico.data.util.Formatters
 import erl.bilico.di.AppContainer
+import erl.bilico.ui.BlurEffectsEnabled
 import erl.bilico.ui.LocalTopBarBounds
 import erl.bilico.ui.NavState
 import erl.bilico.ui.Route
@@ -57,10 +80,12 @@ import erl.bilico.ui.TitleRowHeight
 import erl.bilico.ui.asRowScrollState
 import erl.bilico.ui.attachToRow
 import erl.bilico.ui.components.BiliFullPagePullToRefresh
+import erl.bilico.ui.components.COUISmoothCapsuleShape
 import erl.bilico.ui.components.DoubleTapRefreshEffect
 import erl.bilico.ui.components.EmptyState
 import erl.bilico.ui.components.ErrorState
 import erl.bilico.ui.components.FullPageRefreshTexts
+import erl.bilico.ui.components.inputCapsuleGlass
 import erl.bilico.ui.components.LoadingState
 import erl.bilico.ui.components.PinchColumnsContainer
 import erl.bilico.ui.components.pinchReflowItemScale
@@ -69,13 +94,20 @@ import erl.bilico.ui.components.RefreshDivider
 import erl.bilico.ui.components.navBottomPadding
 import erl.bilico.ui.components.resolveLandscapeEffectiveColumns
 import erl.bilico.ui.expandOrigin
+import erl.bilico.ui.layerBackdropIf
 import erl.bilico.ui.pageContainerColor
 import erl.bilico.ui.rememberExpandOrigin
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.BindScrollToTop
+import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.fullPagePullToRefreshColors
 import io.github.suqi8.coui.kmp.basic.rememberFullPagePullToRefreshState
+import io.github.suqi8.coui.kmp.anim.folmeSpring
+import io.github.suqi8.coui.kmp.blur.Backdrop
+import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Refresh
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import io.github.suqi8.coui.kmp.utils.scrollEndHaptic
@@ -262,6 +294,16 @@ internal fun RecommendFeed(
         modifier = Modifier.fillMaxSize(),
     ) {
     val placementSpec = rememberPinchReflowPlacementSpec()
+    val visiblePendingCount = remember(state.pendingFreshItems, blocks) {
+        state.pendingFreshItems.count { blocks.shouldShowFeedVideo(it) }
+    }
+    var displayedPendingCount by remember { mutableIntStateOf(0) }
+    if (visiblePendingCount > 0) displayedPendingCount = visiblePendingCount
+    val pillVisibility = remember { MutableTransitionState(false) }
+    pillVisibility.targetState = visiblePendingCount > 0 && !state.isRefreshing
+    val pillBackdrop = rememberLayerBackdrop()
+    val pillBlurActive = BlurEffectsEnabled && (pillVisibility.currentState || pillVisibility.targetState)
+    Box(Modifier.fillMaxSize()) {
     BiliFullPagePullToRefresh(
         isRefreshing = state.isRefreshing,
         onRefreshWithBarrier = { minSpin, postBarrier, barrier ->
@@ -271,7 +313,9 @@ internal fun RecommendFeed(
                 waitBeforeCommit = barrier,
             )
         },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .layerBackdropIf(pillBlurActive, pillBackdrop),
         state = pullState,
         contentPadding = PaddingValues(top = pullTopInset),
         colors = fullPagePullToRefreshColors(backgroundColor = pageContainerColor()),
@@ -411,5 +455,120 @@ internal fun RecommendFeed(
             }
         }
     }
+    FreshContentPill(
+        visibleState = pillVisibility,
+        count = displayedPendingCount,
+        backdrop = if (pillBlurActive) pillBackdrop else null,
+        onClick = { viewModel.applyPendingFreshItems() },
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = topInset + 4.dp, start = 16.dp, end = 16.dp),
+    )
+    }
+    }
+}
+
+/** 启动后台静默拉新完成后的顶部胶囊提示：点按后将暂存新稿件插回列表顶部。 */
+@Composable
+private fun FreshContentPill(
+    visibleState: MutableTransitionState<Boolean>,
+    count: Int,
+    backdrop: Backdrop?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visibleState = visibleState,
+        enter = fadeIn(tween(180)) +
+            slideInVertically(tween(240, easing = LinearOutSlowInEasing)) { -it / 2 } +
+            scaleIn(tween(240, easing = LinearOutSlowInEasing), initialScale = 0.92f),
+        exit = fadeOut(tween(150)) +
+            slideOutVertically(tween(180)) { -it / 2 } +
+            scaleOut(tween(180), targetScale = 0.94f),
+        modifier = modifier,
+    ) {
+        val colors = COUITheme.colorScheme
+        val isDark = colors.background.luminance() < 0.5f
+        val fallbackColor = if (isDark) Color(0xFF3E3E3E) else Color.White
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val pressProgress by animateFloatAsState(
+            targetValue = if (isPressed) 1f else 0f,
+            animationSpec = remember {
+                folmeSpring(damping = 1f, response = 0.3f, visibilityThreshold = 0.001f)
+            },
+            label = "freshContentPillPress",
+        )
+        val scale = 1f - 0.06f * pressProgress
+        Box(
+            modifier = Modifier
+                .height(38.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .inputCapsuleGlass(
+                    backdrop = backdrop,
+                    isDark = isDark,
+                    cornerRadius = null,
+                    fallbackColor = fallbackColor,
+                    shape = COUISmoothCapsuleShape,
+                )
+                .clip(COUISmoothCapsuleShape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .testTag("feed_pending_fresh_pill")
+                .padding(start = 8.dp, end = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(colors.primary.copy(alpha = if (isDark) 0.22f else 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = COUIIcons.Refresh,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "有 $count 条新内容",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Text(
+                        text = " · ",
+                        fontSize = 13.sp,
+                        color = colors.onSurfaceSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Text(
+                        text = "点击查看",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
     }
 }
