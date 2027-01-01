@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
 
 data class FeedUiState(
     val items: List<FeedVideo> = emptyList(),
+    /** 启动静默拉新得到的未展示新稿件；非空时显示顶部提示，点按后再插回列表。 */
+    val pendingFreshItems: List<FeedVideo> = emptyList(),
     val isInitialLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
@@ -30,6 +32,93 @@ data class FeedUiState(
     /** 每完成一次刷新加一；列表据此识别新的插入批次并保留当前滚动锚点。 */
     val refreshSerial: Int = 0,
 )
+
+internal data class FeedRefreshOutcome(
+    val state: FeedUiState,
+    val shouldPersist: Boolean,
+    val videosToEnrich: List<FeedVideo>,
+)
+
+/** 成功刷新后的状态归约：有缓存且启动静默拉新时只暂存新增稿件，避免首屏闪动。 */
+internal fun reduceFeedRefreshSuccess(
+    current: FeedUiState,
+    list: List<FeedVideo>,
+    silent: Boolean,
+): FeedRefreshOutcome {
+    val oldItems = current.items
+    if (oldItems.isEmpty()) {
+        return FeedRefreshOutcome(
+            state = current.copy(
+                items = list,
+                pendingFreshItems = emptyList(),
+                refreshInsertedCount = 0,
+                refreshSerial = current.refreshSerial + 1,
+                isInitialLoading = false,
+                isRefreshing = false,
+                isEnd = list.isEmpty(),
+            ),
+            shouldPersist = true,
+            videosToEnrich = list,
+        )
+    }
+    val knownIds = oldItems.mapTo(HashSet()) { it.bvid }
+    val fresh = list.filterNot { it.bvid in knownIds }.distinctBy { it.bvid }
+    if (silent) {
+        return FeedRefreshOutcome(
+            state = current.copy(
+                pendingFreshItems = fresh,
+                isInitialLoading = false,
+                isRefreshing = false,
+            ),
+            shouldPersist = false,
+            videosToEnrich = emptyList(),
+        )
+    }
+    return FeedRefreshOutcome(
+        state = current.copy(
+            items = fresh + oldItems,
+            pendingFreshItems = emptyList(),
+            refreshInsertedCount = fresh.size,
+            refreshSerial = current.refreshSerial + 1,
+            isInitialLoading = false,
+            isRefreshing = false,
+            isEnd = false,
+        ),
+        shouldPersist = true,
+        videosToEnrich = list,
+    )
+}
+
+/** 用户点击顶部提示后，将暂存稿件去重并置顶。 */
+internal fun reduceApplyPendingFresh(current: FeedUiState): FeedRefreshOutcome {
+    if (current.pendingFreshItems.isEmpty()) {
+        return FeedRefreshOutcome(current, shouldPersist = false, videosToEnrich = emptyList())
+    }
+    val knownIds = current.items.mapTo(HashSet()) { it.bvid }
+    val fresh = current.pendingFreshItems
+        .filterNot { it.bvid in knownIds }
+        .distinctBy { it.bvid }
+    if (fresh.isEmpty()) {
+        return FeedRefreshOutcome(
+            state = current.copy(pendingFreshItems = emptyList()),
+            shouldPersist = false,
+            videosToEnrich = emptyList(),
+        )
+    }
+    return FeedRefreshOutcome(
+        state = current.copy(
+            items = fresh + current.items,
+            pendingFreshItems = emptyList(),
+            refreshInsertedCount = fresh.size,
+            refreshSerial = current.refreshSerial + 1,
+            isInitialLoading = false,
+            isRefreshing = false,
+            isEnd = false,
+        ),
+        shouldPersist = true,
+        videosToEnrich = fresh,
+    )
+}
 
 class FeedViewModel(
     private val repository: FeedRepository,
@@ -92,38 +181,21 @@ class FeedViewModel(
             }
             result
                 .onSuccess { list ->
-                    nextPage = 2
+                    var outcome: FeedRefreshOutcome? = null
                     _state.update { current ->
-                        val oldItems = current.items
-                        if (oldItems.isEmpty()) {
-                            current.copy(
-                                items = list,
-                                refreshInsertedCount = 0,
-                                refreshSerial = current.refreshSerial + 1,
-                                isInitialLoading = false,
-                                isRefreshing = false,
-                                isEnd = list.isEmpty(),
-                            )
-                        } else {
-                            // 刷新不清空列表：只把这次真正新增的稿件叠到最前面，
-                            // 拼接边界留给列表画「回到顶部」的占位。
-                            val knownIds = oldItems.mapTo(HashSet()) { it.bvid }
-                            val fresh = list
-                                .filterNot { it.bvid in knownIds }
-                                .distinctBy { it.bvid }
-                            current.copy(
-                                items = fresh + oldItems,
-                                refreshInsertedCount = fresh.size,
-                                refreshSerial = current.refreshSerial + 1,
-                                isInitialLoading = false,
-                                isRefreshing = false,
-                                isEnd = false,
-                            )
-                        }
+                        reduceFeedRefreshSuccess(current, list, silent)
+                            .also { outcome = it }
+                            .state
                     }
-                    saveCache()
-                    enrichUpProfilesAsync(list)
-                    enrichVideoAspectsAsync(list)
+                    val settled = outcome ?: return@onSuccess
+                    if (settled.shouldPersist) {
+                        nextPage = 2
+                        saveCache()
+                    }
+                    if (settled.videosToEnrich.isNotEmpty()) {
+                        enrichUpProfilesAsync(settled.videosToEnrich)
+                        enrichVideoAspectsAsync(settled.videosToEnrich)
+                    }
                 }
                 .onFailure { error ->
                     _state.update {
@@ -246,6 +318,20 @@ class FeedViewModel(
 
     private fun saveCache() {
         FeedCache.save(session.mid(), settings.feedSource.value, _state.value.items)
+    }
+
+    /** 应用启动静默拉新暂存的新稿件，将其置顶并触发缓存与元信息补齐。 */
+    fun applyPendingFreshItems() {
+        var outcome: FeedRefreshOutcome? = null
+        _state.update { current ->
+            reduceApplyPendingFresh(current).also { outcome = it }.state
+        }
+        val settled = outcome ?: return
+        if (settled.shouldPersist) saveCache()
+        if (settled.videosToEnrich.isNotEmpty()) {
+            enrichUpProfilesAsync(settled.videosToEnrich)
+            enrichVideoAspectsAsync(settled.videosToEnrich)
+        }
     }
 
     fun dismissError() {
