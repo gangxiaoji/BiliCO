@@ -4,6 +4,7 @@ import erl.bilico.platform.PlatformContext
 import erl.bilico.platform.shareText
 import erl.bilico.platform.showToast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,7 @@ import erl.bilico.platform.LocalPlatformContext
 import erl.bilico.platform.LocalScreenConfig
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -182,6 +184,7 @@ internal fun FeedCard(
     textScale: Float = 1f,
     onOpen: () -> Unit,
     onWatchLater: () -> Unit,
+    onOpenUp: (() -> Unit)? = null,
 ) {
     val screenWidthDp = LocalScreenConfig.current.screenWidthDp
     val metrics = remember(columns, screenWidthDp) {
@@ -204,11 +207,16 @@ internal fun FeedCard(
     var menuActivated by remember(video.bvid) { mutableStateOf(false) }
     var moreExpanded by remember(video.bvid) { mutableStateOf(false) }
     var longPressExpanded by remember(video.bvid) { mutableStateOf(false) }
+    val openLongPressMenu = {
+        menuActivated = true
+        longPressExpanded = true
+    }
     val sharedMenuItems = if (menuActivated) {
         rememberVideoCardMenuItems(video = video, onWatchLater = onWatchLater)
     } else {
         null
     }
+    val openUpAction = onOpenUp?.takeIf { video.upMid > 0L }
 
     Box(modifier) {
         Card(
@@ -217,10 +225,7 @@ internal fun FeedCard(
                 .preciseClickAnchor(pressState),
             insideMargin = PaddingValues(0.dp),
             onClick = onOpen,
-            onLongPress = {
-                menuActivated = true
-                longPressExpanded = true
-            },
+            onLongPress = openLongPressMenu,
         ) {
         // 封面顶到卡片上沿和两侧，圆角由卡片自己的轮廓裁出来，不再单独套内边距。
         Box(
@@ -298,8 +303,20 @@ internal fun FeedCard(
                     Avatar(avatarUrl, metrics.avatarSize)
                     Spacer(Modifier.width(metrics.avatarGap))
                 }
+                val upRowModifier = if (openUpAction != null) {
+                    Modifier
+                        .clip(UpAreaShape)
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClickLabel = "查看 UP 主页",
+                            onLongClick = openLongPressMenu,
+                            onClick = openUpAction,
+                        )
+                } else {
+                    Modifier
+                }
                 Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).then(upRowModifier),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -367,6 +384,7 @@ internal fun FeedCard(
     }
 }
 
+private val UpAreaShape = SquircleShape(6.dp)
 private val CoverChipShape = RoundedCornerShape(4.dp)
 private val CoverChipBackground = Color(0x80000000)
 

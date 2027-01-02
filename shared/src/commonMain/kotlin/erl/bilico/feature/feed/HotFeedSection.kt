@@ -312,6 +312,7 @@ internal fun HotFeedSection(
                         )
                     },
                     onWatchLater = rememberWatchLaterAction(container, video),
+                    onOpenUp = video.upMid.takeIf { it > 0L }?.let { mid -> { nav.push(Route.Space(mid)) } },
                 )
             }
 
