@@ -118,6 +118,8 @@ data class PlaybackSource(
     val aspect: Float = 0f,
     /** dash 轨自带的帧率；播放器容器里读不到时用它兜底。 */
     val frameRate: Float = 0f,
+    /** 经 CDN 换线前的原始视频候选地址（baseUrl + backupUrl），供 CDN 测速与重算线路复用。 */
+    val rawVideoUrls: List<String> = emptyList(),
 )
 
 /** HDR 相关档位：HDR 真彩 / 杜比视界 / HDR Vivid。 */

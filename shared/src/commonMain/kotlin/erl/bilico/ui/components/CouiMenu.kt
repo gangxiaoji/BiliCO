@@ -2,15 +2,20 @@ package erl.bilico.ui.components
 
 import erl.bilico.platform.PlatformBackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -21,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -37,6 +43,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -44,6 +52,7 @@ import androidx.compose.ui.util.lerp
 import erl.bilico.ui.BiliCoTheme
 import erl.bilico.ui.BlurEffectsEnabled
 import io.github.suqi8.coui.kmp.anim.BezierGravityPathMath
+import io.github.suqi8.coui.kmp.basic.DropdownDefaults
 import io.github.suqi8.coui.kmp.basic.DropdownEntry
 import io.github.suqi8.coui.kmp.basic.DropdownImpl
 import io.github.suqi8.coui.kmp.basic.DropdownItem
@@ -55,6 +64,7 @@ import io.github.suqi8.coui.kmp.basic.PopupLayoutPosition
 import io.github.suqi8.coui.kmp.basic.PopupListDivider
 import io.github.suqi8.coui.kmp.basic.PopupPositionProvider
 import io.github.suqi8.coui.kmp.basic.PreciseClickState
+import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.overlay.OverlayCascadingListPopup
 import io.github.suqi8.coui.kmp.overlay.OverlayListPopup
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -67,6 +77,8 @@ import kotlinx.coroutines.launch
  * [alert] 为 true 时按 ColorOS 警示红高亮文字与图标；
  * [summary] 是标题下方的辅助说明；[hint] 是标题右侧的附加内容（如开关、标签）；
  * [keepOpen] 为 true 时点完不收起菜单；[children] 非空时点击展开 COUI 二级子菜单；
+ * [submenuMinWidth] 可锁定二级子菜单最小宽度以防动态文案导致卡片横向抖动；
+ * [submenuHeaderTrailing] 非空时替换二级子菜单标题行右侧箭头，并与下方选中对勾列居中对齐且吸顶固定；
  * [group] 不同的相邻分组之间自动插入 COUI 分割线。
  */
 internal class CouiMenuItem(
@@ -79,6 +91,8 @@ internal class CouiMenuItem(
     val summary: String? = null,
     val keepOpen: Boolean = false,
     val children: List<CouiMenuItem>? = null,
+    val submenuMinWidth: Dp? = null,
+    val submenuHeaderTrailing: (@Composable () -> Unit)? = null,
     val group: Int = 0,
 )
 
@@ -104,19 +118,27 @@ internal fun menuIcon(
     }
 }
 
-private fun CouiMenuItem.toDropdownItem(): DropdownItem = DropdownItem(
+private fun CouiMenuItem.toDropdownItem(onDismissLeaf: (() -> Unit)? = null): DropdownItem = DropdownItem(
     text = label,
     selected = selected,
-    onClick = onClick,
+    onClick = {
+        onClick()
+        if (!keepOpen && children.isNullOrEmpty()) {
+            onDismissLeaf?.invoke()
+        }
+    },
     icon = icon,
     summary = summary,
-    children = children?.map { it.toDropdownItem() },
+    children = children?.map { it.toDropdownItem(onDismissLeaf) },
     hint = hint,
     alert = alert,
 )
 
 /** 按 [CouiMenuItem.group] 切分为连续分组，供 COUI 级联弹层自动在组间绘制分割线。 */
-private fun buildGroupedEntries(items: List<CouiMenuItem>): List<DropdownEntry> {
+private fun buildGroupedEntries(
+    items: List<CouiMenuItem>,
+    onDismissLeaf: (() -> Unit)? = null,
+): List<DropdownEntry> {
     if (items.isEmpty()) return emptyList()
     val result = mutableListOf<DropdownEntry>()
     var currentGroup = items.first().group
@@ -127,7 +149,7 @@ private fun buildGroupedEntries(items: List<CouiMenuItem>): List<DropdownEntry> 
             bucket.clear()
             currentGroup = item.group
         }
-        bucket += item.toDropdownItem()
+        bucket += item.toDropdownItem(onDismissLeaf)
     }
     if (bucket.isNotEmpty()) {
         result += DropdownEntry(items = bucket.toList())
@@ -260,9 +282,27 @@ internal fun CouiPopupMenu(
     if (!mounted) return
 
     val positionProvider = rememberRailAwarePopupPositionProvider()
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
     val hasSubmenus = remember(items) { items.any { !it.children.isNullOrEmpty() } }
     if (hasSubmenus) {
-        val entries = remember(items) { buildGroupedEntries(items) }
+        val hasKeepOpen = remember(items) {
+            items.any { it.keepOpen || it.children.orEmpty().any { c -> c.keepOpen } }
+        }
+        val entries = remember(items, hasKeepOpen) {
+            buildGroupedEntries(
+                items = items,
+                onDismissLeaf = if (hasKeepOpen) ({ currentOnDismiss() }) else null,
+            )
+        }
+        val submenuMetaByLabel = remember(items) {
+            items.filter { !it.children.isNullOrEmpty() }.associateBy { it.label }
+        }
+        val hasSubmenuMinWidth = remember(submenuMetaByLabel) {
+            submenuMetaByLabel.values.any { it.submenuMinWidth != null }
+        }
+        val hasSubmenuHeaderTrailing = remember(submenuMetaByLabel) {
+            submenuMetaByLabel.values.any { it.submenuHeaderTrailing != null }
+        }
         OverlayCascadingListPopup(
             show = show,
             entries = entries,
@@ -271,6 +311,17 @@ internal fun CouiPopupMenu(
             popupPositionProvider = positionProvider,
             alignment = PopupPositionProvider.Align.End,
             maxHeight = maxHeight,
+            collapseOnSelection = !hasKeepOpen,
+            secondaryMinWidth = if (hasSubmenuMinWidth) {
+                { trigger -> submenuMetaByLabel[trigger.text]?.submenuMinWidth }
+            } else {
+                null
+            },
+            secondaryHeaderTrailing = if (hasSubmenuHeaderTrailing) {
+                { trigger -> submenuMetaByLabel[trigger.text]?.submenuHeaderTrailing }
+            } else {
+                null
+            },
         )
         return
     }
@@ -503,6 +554,8 @@ internal fun CouiStagePopupMenu(
                     selectedIndex = subSelectedIndex,
                     trigger = displayedSubmenuIndex,
                 )
+                val headerTrailing = activeTrigger.submenuHeaderTrailing
+                val subMinWidth = activeTrigger.submenuMinWidth ?: 212.dp
                 Box(
                     modifier = Modifier
                         .align(alignment)
@@ -528,45 +581,150 @@ internal fun CouiStagePopupMenu(
                                 top = if (showAbove) 0.dp else 12.dp,
                                 bottom = if (showAbove) 12.dp else 0.dp,
                             )
-                            .widthIn(min = 212.dp)
+                            .widthIn(min = subMinWidth)
                             .heightIn(max = maxHeight),
                         content = {
-                            ListPopupColumn {
-                                DropdownImpl(
-                                    item = DropdownItem(text = activeTrigger.label, summary = activeTrigger.summary),
-                                    optionSize = activeChildren.size + 1,
-                                    isSelected = false,
-                                    index = 0,
-                                    groupKey = "stage_submenu",
-                                    hasSubmenu = true,
-                                    isFirst = true,
-                                    isLast = false,
-                                    role = Role.Button,
-                                    onSelectedIndexChange = { expandedSubmenuIndex = null },
-                                )
-                                PopupListDivider()
-                                activeChildren.forEachIndexed { childIndex, child ->
-                                    DropdownImpl(
-                                        item = child.toDropdownItem(),
-                                        optionSize = activeChildren.size + 1,
-                                        isSelected = child.selected,
-                                        index = childIndex + 1,
-                                        modifier = if (childIndex == subSelectedIndex) subSelectedModifier else Modifier,
-                                        groupKey = "stage_submenu",
-                                        isFirst = false,
-                                        isLast = childIndex == activeChildren.lastIndex,
-                                        role = Role.RadioButton,
-                                        onSelectedIndexChange = {
-                                            child.onClick()
-                                            if (!child.keepOpen) onDismiss()
-                                        },
+                            val subListBody: @Composable () -> Unit = {
+                                ListPopupColumn {
+                                    if (headerTrailing == null) {
+                                        DropdownImpl(
+                                            item = DropdownItem(
+                                                text = activeTrigger.label,
+                                                summary = activeTrigger.summary,
+                                                icon = activeTrigger.icon,
+                                            ),
+                                            optionSize = activeChildren.size + 1,
+                                            isSelected = false,
+                                            index = 0,
+                                            groupKey = "stage_submenu",
+                                            hasSubmenu = true,
+                                            isFirst = true,
+                                            isLast = false,
+                                            role = Role.Button,
+                                            onSelectedIndexChange = { expandedSubmenuIndex = null },
+                                        )
+                                        PopupListDivider()
+                                    }
+                                    activeChildren.forEachIndexed { childIndex, child ->
+                                        if (childIndex > 0 && child.group != activeChildren[childIndex - 1].group) {
+                                            PopupListDivider()
+                                        }
+                                        DropdownImpl(
+                                            item = child.toDropdownItem(),
+                                            optionSize = activeChildren.size + 1,
+                                            isSelected = child.selected,
+                                            index = childIndex + 1,
+                                            modifier = if (childIndex == subSelectedIndex) subSelectedModifier else Modifier,
+                                            groupKey = "stage_submenu",
+                                            isFirst = false,
+                                            isLast = childIndex == activeChildren.lastIndex,
+                                            role = Role.RadioButton,
+                                            onSelectedIndexChange = {
+                                                child.onClick()
+                                                if (!child.keepOpen) onDismiss()
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            if (headerTrailing == null) {
+                                subListBody()
+                            } else {
+                                Column(modifier = Modifier.width(IntrinsicSize.Max)) {
+                                    StageSubmenuHeaderRow(
+                                        trigger = activeTrigger,
+                                        trailing = headerTrailing,
+                                        onClick = { expandedSubmenuIndex = null },
                                     )
+                                    PopupListDivider()
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f, fill = false),
+                                        propagateMinConstraints = true,
+                                    ) {
+                                        subListBody()
+                                    }
                                 }
                             }
                         },
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StageSubmenuHeaderRow(
+    trigger: CouiMenuItem,
+    trailing: @Composable () -> Unit,
+    onClick: () -> Unit,
+) {
+    val scheme = COUITheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .heightIn(min = DropdownDefaults.PopupItemMinHeight)
+            .padding(
+                start = DropdownDefaults.InsideHorizontalPadding,
+                end = DropdownDefaults.InsideHorizontalPadding,
+                top = DropdownDefaults.FirstLastVerticalPadding,
+                bottom = DropdownDefaults.MiddleVerticalPadding,
+            ),
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .widthIn(max = DropdownDefaults.MaxItemTextWidth),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Start,
+        ) {
+            trigger.icon?.let { iconSlot ->
+                iconSlot(
+                    Modifier
+                        .sizeIn(
+                            minWidth = DropdownDefaults.IconMinSize,
+                            minHeight = DropdownDefaults.IconMinSize,
+                        )
+                        .padding(end = DropdownDefaults.IconEndPadding),
+                )
+            }
+            Column {
+                Text(
+                    text = trigger.label,
+                    fontSize = DropdownDefaults.PopupItemTitleFontSize,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurfaceContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                trigger.summary?.let { summary ->
+                    Text(
+                        text = summary,
+                        fontSize = COUITheme.textStyles.body2.fontSize,
+                        color = scheme.onSurfaceSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .padding(start = DropdownDefaults.CheckIconStartPadding)
+                .size(DropdownDefaults.CheckIconSize),
+            contentAlignment = Alignment.Center,
+        ) {
+            trailing()
         }
     }
 }

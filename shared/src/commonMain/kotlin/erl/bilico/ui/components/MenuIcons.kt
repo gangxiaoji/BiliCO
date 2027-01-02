@@ -230,6 +230,42 @@ internal val MenuCdnIcon: ImageVector by lazy {
     )
 }
 
+/** CDN 测速：极简仪表盘圆弧与指针。 */
+internal val MenuSpeedTestIcon: ImageVector by lazy {
+    cos17MenuIcon(
+        name = "MenuSpeedTest",
+        strokePaths = listOf(
+            "M4.6,17.2A8.6,8.6 0 1,1 19.4,17.2",
+            "M12.0,14.6L16.4,9.8",
+            circlePath(12f, 14.6f, 1.3f),
+        ),
+    )
+}
+
+/** 停止 CDN 测速：圆润实心停止方块。 */
+internal val MenuSpeedTestStopIcon: ImageVector by lazy {
+    cos17MenuIcon(
+        name = "MenuSpeedTestStop",
+        strokePaths = emptyList(),
+        fillPaths = listOf(
+            "M8.4,5.2H15.6A3.2,3.2 0 0,1 18.8,8.4V15.6A3.2,3.2 0 0,1 15.6,18.8" +
+                "H8.4A3.2,3.2 0 0,1 5.2,15.6V8.4A3.2,3.2 0 0,1 8.4,5.2Z",
+        ),
+    )
+}
+
+/** 重新 CDN 测速：顺时针单箭刷新圆弧。 */
+internal val MenuSpeedTestRefreshIcon: ImageVector by lazy {
+    cos17MenuIcon(
+        name = "MenuSpeedTestRefresh",
+        strokePaths = listOf(
+            "M20.2,12.0A8.2,8.2 0 1,1 17.8,6.2",
+            "M17.8,6.2L19.8,8.2",
+            "M19.8,4.2V8.2H15.8",
+        ),
+    )
+}
+
 /** 黑听（仅听音频）：1.50dp 圆弧头梁耳机 + 胶囊耳罩。 */
 internal val MenuAudioOnlyIcon: ImageVector by lazy {
     cos17MenuIcon(

@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import erl.bilico.data.model.Account
 import erl.bilico.data.model.SponsorCategory
-import erl.bilico.data.repository.CdnOption
 import erl.bilico.data.session.StoredSession
 import erl.bilico.data.settings.DanmakuSettings
 import erl.bilico.data.settings.HomeTabsLayout
@@ -33,6 +32,7 @@ import erl.bilico.data.settings.MessageUnreadCategory
 import erl.bilico.data.settings.PlayerTopBarLayout
 import erl.bilico.di.AppContainer
 import erl.bilico.feature.me.AccountSwitchDialog
+import erl.bilico.feature.video.CdnPickerDialog
 import erl.bilico.feature.video.DanmakuSettingsDialog
 import erl.bilico.feature.video.PlayerTopBarSettingsDialog
 import erl.bilico.ui.NavState
@@ -270,15 +270,10 @@ internal fun SettingsDialogsHost(
     }
 
     if (pickCdn) {
-        OptionPicker(
-            title = "播放线路",
-            options = CdnOption.entries.map { it.label },
-            selectedIndex = CdnOption.entries.indexOfFirst { it.id == cdnOption }
-                .coerceAtLeast(0),
-            onPick = { index ->
-                container.settings.setCdnOption(CdnOption.entries[index].id)
-                onDismissCdn()
-            },
+        CdnPickerDialog(
+            selectedCdnId = cdnOption,
+            videoRepository = container.video,
+            onSelect = container.settings::setCdnOption,
             onDismiss = onDismissCdn,
         )
     }

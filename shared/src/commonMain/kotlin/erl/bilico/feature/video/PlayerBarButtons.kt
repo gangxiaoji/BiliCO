@@ -3,6 +3,7 @@ package erl.bilico.feature.video
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -33,6 +34,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -60,6 +62,9 @@ import erl.bilico.ui.components.MenuLoopPlayIcon
 import erl.bilico.ui.components.MenuReportIcon
 import erl.bilico.ui.components.MenuShareIcon
 import erl.bilico.ui.components.MenuSleepTimerIcon
+import erl.bilico.ui.components.MenuSpeedTestIcon
+import erl.bilico.ui.components.MenuSpeedTestRefreshIcon
+import erl.bilico.ui.components.MenuSpeedTestStopIcon
 import erl.bilico.ui.components.MenuStatsIcon
 import erl.bilico.ui.components.MenuSubmitSponsorIcon
 import erl.bilico.ui.components.MenuSwitchLineIcon
@@ -70,6 +75,7 @@ import erl.bilico.ui.components.TopBarMoreIcon
 import erl.bilico.ui.components.menuIcon
 import io.github.suqi8.coui.kmp.basic.DropdownDefaults
 import io.github.suqi8.coui.kmp.basic.Icon
+import io.github.suqi8.coui.kmp.basic.ListPopupDefaults
 import io.github.suqi8.coui.kmp.basic.PopupPositionProvider
 import io.github.suqi8.coui.kmp.basic.Switch
 import io.github.suqi8.coui.kmp.basic.Text
@@ -115,6 +121,7 @@ internal fun rememberPlayerMoreMenuItems(
     onSelectLine: (() -> Unit)? = null,
     activeCdnId: String? = null,
     onSelectCdn: ((String) -> Unit)? = null,
+    cdnSpeedTest: CdnSpeedTestState? = null,
     audioOnly: Boolean = false,
     onToggleAudioOnly: (() -> Unit)? = null,
     onReportVideo: (() -> Unit)? = null,
@@ -156,9 +163,21 @@ internal fun rememberPlayerMoreMenuItems(
     val hasSleepTimer = onOpenSleepTimer != null
     val hasDetailAutoPlay = onToggleDetailAutoPlay != null
     val hasResizeMode = onSelectResizeMode != null
+    val cdnResultsSnapshot = cdnSpeedTest?.results?.toMap()
+    val cdnFastestOption = cdnSpeedTest?.fastestOption
+    val cdnIsTesting = cdnSpeedTest?.isTesting == true
+    val cdnFetchingSample = cdnSpeedTest?.fetchingSample == true
+    val cdnSampleError = cdnSpeedTest?.sampleError
+    val cdnStoppedByUser = cdnSpeedTest?.stoppedByUser == true
+    val cdnCompletedCount = cdnSpeedTest?.completedCount ?: 0
+    val cdnHasAnyResult = cdnSpeedTest?.hasAnyResult == true
+    val cdnFastest = cdnSpeedTest?.fastest
+    val cdnCanStart = cdnSpeedTest?.canStart == true
     return remember(
         playbackEndMode, hasPlaybackEnd, hasShare, hasCast, hasDownload,
-        hasSelectLine, activeCdnId, hasSelectCdn, audioOnly, hasToggleAudio, hasReportVideo, hasSubmitSponsor, hasStats,
+        hasSelectLine, activeCdnId, hasSelectCdn, cdnSpeedTest, cdnResultsSnapshot, cdnFastestOption,
+        cdnIsTesting, cdnFetchingSample, cdnSampleError, cdnStoppedByUser, cdnCompletedCount, cdnHasAnyResult, cdnFastest, cdnCanStart,
+        audioOnly, hasToggleAudio, hasReportVideo, hasSubmitSponsor, hasStats,
         hasTopBarSettings, sleepTimerSummary, hasSleepTimer, detailAutoPlay, hasDetailAutoPlay,
         resizeMode, hasResizeMode,
     ) {
@@ -175,18 +194,58 @@ internal fun rememberPlayerMoreMenuItems(
             }
             if (hasSelectCdn) {
                 val currentCdn = CdnOption.fromId(activeCdnId)
+                val cdnHeaderSummary = if (cdnSpeedTest != null) {
+                    buildCdnSubmenuHeaderSubtitle(
+                        currentCdnLabel = currentCdn.label,
+                        sampleError = cdnSampleError,
+                        fetchingSample = cdnFetchingSample,
+                        isTesting = cdnIsTesting,
+                        stoppedByUser = cdnStoppedByUser,
+                        completedCount = cdnCompletedCount,
+                        totalCount = CdnOption.entries.size,
+                        hasAnyResult = cdnHasAnyResult,
+                        fastest = cdnFastest,
+                    )
+                } else {
+                    currentCdn.label
+                }
                 add(
                     CouiMenuItem(
                         label = "切换 CDN",
                         icon = menuIcon(MenuCdnIcon),
-                        summary = currentCdn.label,
+                        summary = cdnHeaderSummary,
                         onClick = {},
                         group = 0,
+                        submenuMinWidth = if (cdnSpeedTest != null) ListPopupDefaults.MaxWidth else null,
+                        submenuHeaderTrailing = if (cdnSpeedTest != null) {
+                            {
+                                CdnSpeedTestHeaderActionIcon(
+                                    isTesting = cdnIsTesting,
+                                    hasAnyResult = cdnHasAnyResult,
+                                    enabled = cdnIsTesting || cdnCanStart,
+                                    onClick = cdnSpeedTest::toggle,
+                                )
+                            }
+                        } else {
+                            null
+                        },
                         children = CdnOption.entries.map { option ->
+                            val speedResult = cdnResultsSnapshot?.get(option)
+                            val isFastest = cdnFastestOption == option
                             CouiMenuItem(
                                 label = option.label,
                                 selected = option == currentCdn,
-                                onClick = { selectCdnState?.invoke(option.id) },
+                                summary = formatCdnResultSummary(speedResult),
+                                hint = if (isFastest) {
+                                    { FastestCdnBadge() }
+                                } else {
+                                    null
+                                },
+                                group = 0,
+                                onClick = {
+                                    cdnSpeedTest?.stop(userInitiated = false)
+                                    selectCdnState?.invoke(option.id)
+                                },
                             )
                         },
                     ),
@@ -342,6 +401,63 @@ internal fun rememberPlayerMoreMenuItems(
     }
 }
 
+/**
+ * 「切换 CDN」二级菜单标题行右侧无底色纯图标按钮：
+ * 尺寸与下方选中对勾列（24dp）精确同轴对齐；未测显蓝色仪表盘、测速中显红色停止方块、测完/停止后显蓝色刷新重测图标。
+ */
+@Composable
+private fun CdnSpeedTestHeaderActionIcon(
+    isTesting: Boolean,
+    hasAnyResult: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = COUITheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val icon = when {
+        isTesting -> MenuSpeedTestStopIcon
+        hasAnyResult -> MenuSpeedTestRefreshIcon
+        else -> MenuSpeedTestIcon
+    }
+    val iconSize = if (isTesting) 18.dp else 20.dp
+    val contentDescription = when {
+        isTesting -> "停止测速"
+        hasAnyResult -> "重新测速"
+        else -> "线路测速"
+    }
+    val baseTint = when {
+        !enabled -> scheme.onSurfaceSecondary.copy(alpha = 0.45f)
+        isTesting -> scheme.error
+        else -> scheme.primary
+    }
+    val tint = if (pressed) baseTint.copy(alpha = 0.55f) else baseTint
+    Box(
+        modifier = Modifier
+            .size(DropdownDefaults.CheckIconSize)
+            .clip(CircleShape)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(iconSize),
+            tint = tint,
+        )
+    }
+}
+
 /** 顶栏右端的三个点：投屏、切换线路、黑听、定时关闭、自动播放、自动连播、分享、空降提交、举报、顶栏设置与视频信息统计。 */
 @Composable
 internal fun PlayerMoreMenu(
@@ -353,6 +469,7 @@ internal fun PlayerMoreMenu(
     onSelectLine: (() -> Unit)? = null,
     activeCdnId: String? = null,
     onSelectCdn: ((String) -> Unit)? = null,
+    cdnSpeedTest: CdnSpeedTestState? = null,
     audioOnly: Boolean = false,
     onToggleAudioOnly: (() -> Unit)? = null,
     onReportVideo: (() -> Unit)? = null,
@@ -365,17 +482,25 @@ internal fun PlayerMoreMenu(
     onToggleDetailAutoPlay: (() -> Unit)? = null,
     resizeMode: VideoResizeMode = VideoResizeMode.FIT,
     onSelectResizeMode: ((VideoResizeMode) -> Unit)? = null,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val setExpanded: (Boolean) -> Unit = { next ->
+        if (expanded != next) {
+            expanded = next
+            onExpandedChange?.invoke(next)
+            if (!next) cdnSpeedTest?.stop(userInitiated = false)
+        }
+    }
     val items = rememberPlayerMoreMenuItems(
         playbackEndMode, onSelectPlaybackEndMode, onShare, onCast, onDownload,
-        onSelectLine, activeCdnId, onSelectCdn, audioOnly, onToggleAudioOnly, onReportVideo, onSubmitSponsor, onShowStats,
+        onSelectLine, activeCdnId, onSelectCdn, cdnSpeedTest, audioOnly, onToggleAudioOnly, onReportVideo, onSubmitSponsor, onShowStats,
         onOpenTopBarSettings, sleepTimerSummary, onOpenSleepTimer, detailAutoPlay, onToggleDetailAutoPlay,
         resizeMode, onSelectResizeMode,
     )
     Box {
-        PlayerTopBarIconButton(TopBarMoreIcon, "更多", onClick = { expanded = true })
-        CouiPopupMenu(show = expanded, onDismiss = { expanded = false }, items = items)
+        PlayerTopBarIconButton(TopBarMoreIcon, "更多", onClick = { setExpanded(true) })
+        CouiPopupMenu(show = expanded, onDismiss = { setExpanded(false) }, items = items)
     }
 }
 
@@ -715,6 +840,7 @@ internal fun PlayerStagePopupMenus(
     onSelectLine: (() -> Unit)? = null,
     activeCdnId: String? = null,
     onSelectCdn: ((String) -> Unit)? = null,
+    cdnSpeedTest: CdnSpeedTestState? = null,
     audioOnly: Boolean = false,
     onToggleAudioOnly: (() -> Unit)? = null,
     onReportVideo: (() -> Unit)? = null,
@@ -749,7 +875,9 @@ internal fun PlayerStagePopupMenus(
             onCast = onCast?.let { open -> { onHideControls(); open() } },
             onDownload = onDownload?.let { open -> { onHideControls(); open() } },
             onSelectLine = onSelectLine?.let { open -> { onHideControls(); open() } },
-            activeCdnId = activeCdnId, onSelectCdn = onSelectCdn,
+            activeCdnId = activeCdnId,
+            onSelectCdn = onSelectCdn,
+            cdnSpeedTest = cdnSpeedTest,
             audioOnly = audioOnly, onToggleAudioOnly = onToggleAudioOnly,
             onReportVideo = onReportVideo?.let { open -> { onHideControls(); open() } },
             onSubmitSponsor = onSubmitSponsor?.let { open -> { onHideControls(); open() } },

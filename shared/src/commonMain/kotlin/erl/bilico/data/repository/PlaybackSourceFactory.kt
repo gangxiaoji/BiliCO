@@ -57,8 +57,11 @@ internal fun PlayUrlData.toPlaybackSource(
         val video = pickDashVideo(dashData.video, targetQn, supportsAv1, supportsDolbyVision)
             ?: error("没有可播放的视频流")
         val audio = pickDashAudio(dashData.audio.orEmpty())
+        val rawVideoUrls = (listOf(video.baseUrl) + video.backupUrl.orEmpty())
+            .filter { it.isNotBlank() }
+            .distinct()
         val primaryVideoUrls = PlaybackCdn.candidates(
-            listOf(video.baseUrl) + video.backupUrl.orEmpty(),
+            rawVideoUrls,
             cdn,
         )
         // 同清晰度的次选兼容编码轨（例如 AVC 节点卡住时回退 HVC1/AV1）一并加入备用列表，避免死等单条 CDN。
@@ -95,12 +98,16 @@ internal fun PlayUrlData.toPlaybackSource(
                 0f
             },
             frameRate = video.frameRate,
+            rawVideoUrls = rawVideoUrls,
         )
     }
 
     val segment = durl?.firstOrNull() ?: error("播放地址为空")
+    val rawSegmentUrls = (listOf(segment.url) + segment.backupUrl.orEmpty())
+        .filter { it.isNotBlank() }
+        .distinct()
     val segmentUrls = PlaybackCdn.candidates(
-        listOf(segment.url) + segment.backupUrl.orEmpty(),
+        rawSegmentUrls,
         cdn,
     )
     return PlaybackSource(
@@ -113,6 +120,7 @@ internal fun PlayUrlData.toPlaybackSource(
         durationMs = segment.length,
         lastPlayTimeMs = lastPlayTime.coerceAtLeast(0L),
         lastPlayCid = lastPlayCid.coerceAtLeast(0L),
+        rawVideoUrls = rawSegmentUrls,
     )
 }
 
