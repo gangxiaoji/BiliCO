@@ -72,6 +72,40 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.pow
 
+internal fun isAndroidLandscapeTallerCardExit(
+    boundsWidth: Float,
+    boundsHeight: Float,
+    stageWidth: Float,
+    stageHeight: Float,
+    androidOffscreenCompositing: Boolean,
+): Boolean {
+    if (
+        !androidOffscreenCompositing ||
+        boundsWidth <= 0f ||
+        boundsHeight <= 0f ||
+        stageHeight <= 0f ||
+        stageWidth <= stageHeight
+    ) return false
+    if (boundsHeight > stageHeight) return false
+    return boundsHeight / boundsWidth > stageHeight / stageWidth
+}
+
+internal fun interpolateTallerCardExitHeight(boundsHeight: Float, stageHeight: Float, progress: Float): Float {
+    val p = progress.coerceIn(0f, 1f)
+    return boundsHeight + (stageHeight - boundsHeight) * p
+}
+
+internal fun computeExpandLayerScale(
+    frameWidth: Float,
+    frameHeight: Float,
+    stageWidth: Float,
+    stageHeight: Float,
+): Float {
+    val scaleXRatio = if (stageWidth > 0f && frameWidth > 0f) frameWidth / stageWidth else 1f
+    val scaleYRatio = if (stageHeight > 0f && frameHeight > 0f) frameHeight / stageHeight else 1f
+    return maxOf(scaleXRatio, scaleYRatio)
+}
+
 internal data class ExpandShape(
     private val widthPx: Float,
     private val heightPx: Float,
@@ -260,8 +294,16 @@ internal fun ExpandLayer(
                     width = lerp(bounds.width, size.width, p)
                     val cardH = if (bounds.width > 0f) bounds.height * (width / bounds.width) else lerp(bounds.height, size.height, p)
                     val boundedCardH = if (bounds.height <= size.height) cardH.coerceAtMost(size.height) else cardH
+                    val useLinearTallerCardExit = isAndroidLandscapeTallerCardExit(
+                        boundsWidth = bounds.width,
+                        boundsHeight = bounds.height,
+                        stageWidth = size.width,
+                        stageHeight = size.height,
+                        androidOffscreenCompositing = platformUsesOffscreenExpandCompositing,
+                    )
                     height = when {
                         exiting && entry.minimizingToOrb -> lerp(boundedCardH, size.height, p.pow(1.2f))
+                        exiting && useLinearTallerCardExit -> interpolateTallerCardExitHeight(bounds.height, size.height, pClamped)
                         exiting -> {
                             val t = ((p - 0.24f) / 0.76f).coerceIn(0f, 1f)
                             lerp(boundedCardH, size.height, t.pow(1.6f))
@@ -271,9 +313,8 @@ internal fun ExpandLayer(
                     left = lerp(bounds.left, 0f, p) + dragOffset.x
                     top = lerp(bounds.top, 0f, p) + dragOffset.y
                 }
-                val scaleXRatio = if (size.width > 0f && width > 0f) width / size.width else 1f
-                val scaleYRatio = if (size.height > 0f && height > 0f) height / size.height else 1f
-                val scale = maxOf(scaleXRatio, scaleYRatio)
+                // Keep the fork's continuous max-ratio scaling; this port changes only tall-card exit height.
+                val scale = computeExpandLayerScale(width, height, size.width, size.height)
                 transformOrigin = TransformOrigin(0f, 0f)
                 translationX = left
                 translationY = top
