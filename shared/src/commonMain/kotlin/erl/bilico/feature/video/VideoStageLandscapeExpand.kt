@@ -163,7 +163,6 @@ internal fun rememberLandscapeExpand(
     LaunchedEffect(fullscreen, windowLandscape, allowLandscape, waitPortraitReturn) {
         if (waitPortraitReturn) {
             expand.snapTo(1f)
-            prevFullscreen = fullscreen
             prevWindowLandscape = windowLandscape
             return@LaunchedEffect
         }

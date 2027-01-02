@@ -316,6 +316,13 @@ internal fun VideoFullscreenStage(
             }
         }
     }
+    var landscapeSplitSeen by remember { mutableStateOf(splitLandscape) }
+    LaunchedEffect(windowLandscape, splitLandscape) {
+        landscapeSplitSeen = if (!windowLandscape) false else (landscapeSplitSeen || splitLandscape)
+    }
+    val detailSplitLandscape by remember(windowLandscape) {
+        derivedStateOf { currentWindowLandscape && (splitLandscape || landscapeSplitSeen) }
+    }
     var pendingReturnHome by remember { mutableStateOf(false) }
     LaunchedEffect(pendingReturnHome, fullscreen, windowLandscape, inStage, splitCapableAllowLandscape) {
         if (pendingReturnHome && !fullscreen && !inStage && (!windowLandscape || splitCapableAllowLandscape)) {
@@ -622,7 +629,7 @@ internal fun VideoFullscreenStage(
                     CompositionLocalProvider(
                         LocalDetailBottomShiftPx provides detailBottomShiftPx,
                         LocalDetailTopRowVisible provides barFading,
-                        LocalStageSplitLandscape provides splitLandscape,
+                        LocalStageSplitLandscape provides detailSplitLandscape,
                     ) {
                         detailContent()
                     }
@@ -632,7 +639,12 @@ internal fun VideoFullscreenStage(
             // 1: 横屏分栏左侧视频下方简介区（画在播放器之下，全屏扩展或切为全高布局时平滑淡出覆盖）。
             Box(
                 modifier = Modifier
-                    .background(pageSurface)
+                    .drawWithContent {
+                        if (splitLandscape) {
+                            drawRect(pageSurface)
+                            drawContent()
+                        }
+                    }
                     .clipToBounds()
                     .graphicsLayer {
                         alpha = if (splitBelowContent == null) {
@@ -642,7 +654,7 @@ internal fun VideoFullscreenStage(
                         }
                     },
                 content = {
-                    if (splitLandscape && splitBelowContent != null) {
+                    if (detailSplitLandscape && splitBelowContent != null) {
                         CompositionLocalProvider(LocalStageSplitLandscape provides true) {
                             splitBelowContent()
                         }
@@ -896,14 +908,15 @@ internal fun VideoFullscreenStage(
             portraitHeight = winH
         }
         val isSplit = splitLandscape
-        val divisionGapPx = if (isSplit && activeDivisionGap != null) {
+        val isDetailSplit = detailSplitLandscape
+        val divisionGapPx = if (isDetailSplit && activeDivisionGap != null) {
             val left = with(density) { activeDivisionGap.first.dp.roundToPx() }
             val right = with(density) { activeDivisionGap.second.dp.roundToPx() }
             if (left > 0 && right > left && right < winW) left to right else null
         } else {
             null
         }
-        val splitDetailW = if (isSplit) {
+        val splitDetailW = if (isDetailSplit) {
             if (divisionGapPx != null) {
                 (winW - divisionGapPx.second).coerceAtLeast(1)
             } else {
@@ -913,14 +926,14 @@ internal fun VideoFullscreenStage(
         } else {
             0
         }
-        val splitPlayerW = if (isSplit) {
+        val splitPlayerW = if (isDetailSplit) {
             (divisionGapPx?.first ?: (winW - splitDetailW)).coerceAtLeast(1)
         } else {
             winW
         }
-        val splitDetailLeft = if (isSplit) divisionGapPx?.second ?: splitPlayerW else 0
+        val splitDetailLeft = if (isDetailSplit) divisionGapPx?.second ?: splitPlayerW else 0
         val fullFrac = splitFullHeightFraction.value.coerceIn(0f, 1f)
-        val splitPlayerH = if (isSplit && (splitBelowContent != null || fullFrac < 0.999f)) {
+        val splitPlayerH = if (isDetailSplit && (splitBelowContent != null || fullFrac < 0.999f)) {
             val minBelowPx = min(with(density) { 108.dp.roundToPx() }, (winH * 0.30f).roundToInt())
             val maxPlayerH = min(
                 (winH - minBelowPx).coerceAtLeast((winH * 0.55f).roundToInt()),
@@ -973,14 +986,14 @@ internal fun VideoFullscreenStage(
         }
 
         val detail = measurables[0].measure(
-            if (isSplit) {
+            if (isDetailSplit) {
                 Constraints.fixed(splitDetailW, winH)
             } else {
                 Constraints.fixed(portW, (portH - detailMeasureTop).coerceAtLeast(1))
             },
         )
         val splitBelow = measurables[1].measure(
-            if (isSplit && splitPlayerH < winH && (splitBelowContent != null || fullFrac < 0.999f)) {
+            if (isDetailSplit && splitPlayerH < winH && (splitBelowContent != null || fullFrac < 0.999f)) {
                 Constraints.fixed(splitPlayerW, (winH - splitPlayerH).coerceAtLeast(1))
             } else {
                 Constraints.fixed(0, 0)
@@ -1013,7 +1026,7 @@ internal fun VideoFullscreenStage(
         val player = measurables[3].measure(playerConstraints)
         val overlay = measurables[4].measure(Constraints.fixed(winW, winH))
         layout(winW, winH) {
-            if (isSplit) {
+            if (isDetailSplit) {
                 detail.place(splitDetailLeftPx, 0)
                 if (splitBelow.width > 0 && splitBelow.height > 0) splitBelow.place(0, splitPlayerH)
             } else {

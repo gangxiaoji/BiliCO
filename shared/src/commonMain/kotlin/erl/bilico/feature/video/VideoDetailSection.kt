@@ -1,7 +1,6 @@
 package erl.bilico.feature.video
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -239,9 +238,10 @@ internal fun VideoDetailSection(
 
             AnimatedContent(
                 targetState = layoutMode,
+                modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
                     fadeIn(tween(180, easing = ColorOSMoveEase)) togetherWith
-                        fadeOut(tween(120)) using SizeTransform(clip = false)
+                        fadeOut(tween(120)) using null
                 },
                 label = "video_detail_layout_mode",
             ) { activeMode ->
