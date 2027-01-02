@@ -17,14 +17,17 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // COUI 17：优先本机 ../coui/build/repository/local，
+        // COUI 17：优先本机 ../coui/build/repository/local（兼容 git worktree 的 ../../coui/build/repository/local），
         // 外部环境或指定 -Pcoui.useRemote=true 时自动回退到 Costben/coui17 的 maven-repo 孤儿分支。
-        val localCouiRepo = rootDir.parentFile.resolve("coui/build/repository/local")
+        val localCouiRepo = listOfNotNull(
+            rootDir.parentFile?.resolve("coui/build/repository/local"),
+            rootDir.parentFile?.parentFile?.resolve("coui/build/repository/local"),
+        ).firstOrNull { it.isDirectory }
         val forceRemoteCoui = providers.gradleProperty("coui.useRemote").orNull.equals("true", ignoreCase = true)
         exclusiveContent {
             forRepository {
                 maven {
-                    if (localCouiRepo.isDirectory && !forceRemoteCoui) {
+                    if (localCouiRepo != null && !forceRemoteCoui) {
                         name = "localCouiRepo"
                         url = uri(localCouiRepo)
                     } else {

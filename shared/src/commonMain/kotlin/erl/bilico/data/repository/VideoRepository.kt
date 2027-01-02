@@ -330,7 +330,29 @@ class VideoRepository(
         }
     }
 
+    /**
+     * 获取 CDN 测速样本视频流地址（与 PiliPlus `CdnSelectDialog._getSampleUrl` 一致：
+     * 使用 BV1fK4y1t7hj / cid=196018899 / 1080P 作为通用样本）。
+     */
+    suspend fun cdnTestSampleUrls(): Result<List<String>> =
+        playback(
+            bvid = CDN_SPEED_TEST_SAMPLE_BVID,
+            cid = CDN_SPEED_TEST_SAMPLE_CID,
+            qn = CDN_SPEED_TEST_SAMPLE_QN,
+            cdn = CdnOption.Base,
+        ).mapCatching { source ->
+            val urls = source.rawVideoUrls
+                .ifEmpty { listOf(source.videoUrl) + source.videoBackupUrls }
+                .filter { it.isNotBlank() }
+                .distinct()
+            if (urls.isEmpty()) error("无法获取测速视频流")
+            urls
+        }
+
     private companion object {
         val BvidInUrl = Regex("BV[0-9A-Za-z]{10}")
+        const val CDN_SPEED_TEST_SAMPLE_BVID = "BV1fK4y1t7hj"
+        const val CDN_SPEED_TEST_SAMPLE_CID = 196018899L
+        const val CDN_SPEED_TEST_SAMPLE_QN = 80
     }
 }

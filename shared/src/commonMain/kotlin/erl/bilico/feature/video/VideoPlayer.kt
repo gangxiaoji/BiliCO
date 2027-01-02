@@ -189,7 +189,18 @@ internal fun VideoPlayer(
     var topBarSettingsVisible by remember { mutableStateOf(false) }
     var sponsorAssistVisible by remember { mutableStateOf(false) }
     var sleepTimerVisible by remember { mutableStateOf(false) }
+    var portraitMoreMenuOpen by remember { mutableStateOf(false) }
     var selectedDanmaku by remember { mutableStateOf<DanmakuHit?>(null) }
+    val cdnSampleUrls = remember(source) {
+        source?.rawVideoUrls
+            ?.ifEmpty { listOf(source.videoUrl) + source.videoBackupUrls }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+    }
+    val cdnSpeedTest = rememberCdnSpeedTestState(
+        videoRepository = container?.video,
+        sampleUrls = cdnSampleUrls,
+    )
     val danmakuInteraction = remember { DanmakuInteractionHost() }
     val stageCoordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
     var episodesEndMargin by remember { mutableStateOf(224.dp) }
@@ -211,8 +222,18 @@ internal fun VideoPlayer(
             topBarSettingsVisible = false
             sponsorAssistVisible = false
             sleepTimerVisible = false
+            portraitMoreMenuOpen = false
+            cdnSpeedTest.stop(userInitiated = false)
             selectedDanmaku = null
             zoomState.reset()
+        }
+    }
+    LaunchedEffect(coverKey) {
+        cdnSpeedTest.reset()
+    }
+    LaunchedEffect(activeMenu, portraitMoreMenuOpen) {
+        if (activeMenu != PlayerPopupMenu.MORE && !portraitMoreMenuOpen) {
+            cdnSpeedTest.stop(userInitiated = false)
         }
     }
     LaunchedEffect(source?.videoUrl) {
@@ -226,6 +247,7 @@ internal fun VideoPlayer(
     LaunchedEffect(
         controlsVisible,
         activeMenu,
+        portraitMoreMenuOpen,
         composerFocused,
         scrubbingPositionMs != null,
         isPlaying,
@@ -233,7 +255,7 @@ internal fun VideoPlayer(
         errorMessage,
     ) {
         if (
-            controlsVisible && activeMenu == PlayerPopupMenu.NONE && !composerFocused &&
+            controlsVisible && activeMenu == PlayerPopupMenu.NONE && !portraitMoreMenuOpen && !composerFocused &&
             scrubbingPositionMs == null && isPlaying && !isBuffering && errorMessage == null
         ) {
             delay(4500)
@@ -489,6 +511,7 @@ internal fun VideoPlayer(
                             PlayerMoreMenu(
                                 onShare = onShare, onCast = onCast, onDownload = onDownload, onSelectLine = onSelectLine,
                                 activeCdnId = activeCdnId, onSelectCdn = onSelectCdn,
+                                cdnSpeedTest = if (onSelectCdn != null) cdnSpeedTest else null,
                                 audioOnly = audioOnly, onToggleAudioOnly = onToggleAudioOnly,
                                 onReportVideo = onReportVideo, playbackEndMode = playbackEndMode,
                                 onSelectPlaybackEndMode = onSelectPlaybackEndMode,
@@ -497,6 +520,7 @@ internal fun VideoPlayer(
                                 sleepTimerSummary = sleepTimerState.summary, onOpenSleepTimer = openSleepTimer,
                                 detailAutoPlay = detailAutoPlay, onToggleDetailAutoPlay = toggleDetailAutoPlay,
                                 resizeMode = resizeMode, onSelectResizeMode = selectResizeMode,
+                                onExpandedChange = { portraitMoreMenuOpen = it },
                             )
                         },
                     ),
@@ -645,6 +669,7 @@ internal fun VideoPlayer(
                 onSelectPlaybackEndMode = onSelectPlaybackEndMode,
                 onShare = onShare, onCast = onCast, onDownload = onDownload, onSelectLine = onSelectLine,
                 activeCdnId = activeCdnId, onSelectCdn = onSelectCdn,
+                cdnSpeedTest = if (onSelectCdn != null) cdnSpeedTest else null,
                 audioOnly = audioOnly, onToggleAudioOnly = onToggleAudioOnly,
                 onReportVideo = onReportVideo, onSubmitSponsor = onSubmitSponsor,
                 onShowStats = { activeMenu = PlayerPopupMenu.NONE; statsVisible = true },
