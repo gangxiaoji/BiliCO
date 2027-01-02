@@ -299,10 +299,6 @@ internal fun FeedCard(
             Spacer(Modifier.height(metrics.rowSpacer))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (metrics.showAvatar && video.upFace.isNotBlank()) {
-                    Avatar(avatarUrl, metrics.avatarSize)
-                    Spacer(Modifier.width(metrics.avatarGap))
-                }
                 val upRowModifier = if (openUpAction != null) {
                     Modifier
                         .clip(UpAreaShape)
@@ -319,6 +315,10 @@ internal fun FeedCard(
                     modifier = Modifier.weight(1f).then(upRowModifier),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (metrics.showAvatar && video.upFace.isNotBlank()) {
+                        Avatar(avatarUrl, metrics.avatarSize)
+                        Spacer(Modifier.width(metrics.avatarGap))
+                    }
                     Text(
                         text = video.upName.ifBlank { "未知 UP" },
                         fontSize = metrics.upFontSize * textScale,
